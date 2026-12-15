@@ -125,12 +125,13 @@ function render(r: Report) {
   date(r.year, r.through)
   $('intro').hidden = !!r.apps.length
   $('report').hidden = !r.apps.length
-  $('sources').textContent = plural(r.apps.length, 'source')
+  $('sources').textContent = 'Connections (' + r.apps.length + ')'
+  $('source-count').textContent = plural(r.apps.length, 'source')
   $('status').textContent = demo ? 'Sample data' : r.partial.length ? 'Partial coverage' : 'Ready'
   if (!r.apps.length) {
     $('status').textContent = 'No history found'
     $('welcome').textContent = 'No activity found for ' + r.year
-    $('description').textContent = r.partial.length ? 'Some records could not be read. Check View → Source coverage for details.'
+    $('description').textContent = r.partial.length ? 'Some records could not be read. Check View → Connections for details.'
       : 'No supported local activity was found. Try again after using Claude Code, Codex, Hermes or OpenClaw.'
     $('heading').textContent = 'Your year with AI'
     $('duration').classList.remove('long')
@@ -157,6 +158,7 @@ function render(r: Report) {
 function setBusy(state: boolean) {
   busy = state
   const unavailable = busy || !report?.apps.length
+  button('connections').disabled = button('sources').disabled = busy
   button('monthly').disabled = unavailable || !report?.apps.every(app => app.monthly)
   for (const action of ['save', 'words', 'generate']) {
     const disabled = action === 'generate' ? busy : unavailable || (action === 'words' && !!report?.words)
@@ -181,6 +183,7 @@ async function generate(words: boolean) {
 }
 
 function explain(title: string, lines: string[]) {
+  $('rescan').hidden = true
   $('info-title').textContent = title
   $('info').replaceChildren(...lines.map(text => {
     const paragraph = document.createElement('p')
@@ -190,13 +193,28 @@ function explain(title: string, lines: string[]) {
   dialog.showModal()
 }
 
-function coverage() {
-  const lines = [...names.keys()].map(name => {
-    const found = report?.apps.some(app => app.name === name)
-    const status = !report ? 'Awaiting scan' : report.partial.includes(name) ? 'Incomplete records' : found ? 'Included' : 'No local activity found'
-    return name + ' · ' + status
-  })
-  explain('Source coverage', [...lines, 'Grok Bot · No supported local history', 'Browser and cloud histories are excluded.'])
+function connections() {
+  explain('Connections', [
+    demo ? 'Sample data. No local activity was read.' : 'AI Wrapped checks records on this computer. No sign-in needed.',
+    'Grok Bot shows usage in Settings → Usage & billing. AI Wrapped can’t import personal Grok Bot history yet.'
+  ])
+  const list = document.createElement('div')
+  list.className = 'connections inset'
+  for (const [name, sprite] of [...names, ['Grok Bot', 'chat']]) {
+    const app = report?.apps.find(a => a.name === name)
+    const status = name === 'Grok Bot' ? 'Unavailable' : !report ? 'Ready to check'
+      : report.partial.includes(name) ? 'Partial' : app ? 'Included' : 'No matching records'
+    const row = document.createElement('p')
+    const icon = document.createElement('i')
+    icon.className = sprite
+    const label = document.createElement('b')
+    label.textContent = name
+    row.append(icon, label, status + (app ? ' · ' + plural(app.prompts, 'prompt') : ''))
+    list.append(row)
+  }
+  $('info').firstElementChild!.after(list)
+  $('rescan').hidden = demo
+  $('rescan').textContent = report ? 'Refresh stats only' : 'Scan stats only'
 }
 
 function scalePreview() {
@@ -246,7 +264,11 @@ function interactive() {
   $('save').onclick = () => preview(true)
   $('confirm').onclick = save
   $('cancel').onclick = () => preview(false)
-  $('coverage').onclick = coverage
+  $('connections').onclick = connections
+  $('rescan').onclick = () => {
+    dialog.close()
+    void generate(false)
+  }
   $('monthly').onclick = () => { if (report) monthly(report) }
   $('help').onclick = () => explain('How we count', [
     'A session starts with a prompt or after a gap of 30 minutes. One chat can span several sessions.',

@@ -206,3 +206,44 @@ test('Claude split replies count each fragment once and each phrase once per mes
   write(claude,[...fragments,part('c','Great question')])
   assert.deepEqual((await run(true)).words, {human:1,ai:5,phrases:[{name:'great question',count:1}]})
 })
+
+test('Codex Desktop completed items count human input and final replies only, across both rollout formats', async t => {
+  const { write, run } = fixture(t)
+  const meta = { type: 'session_meta', timestamp: time(), payload: {
+    id: 'desktop', source: 'vscode', originator: 'Codex Desktop', thread_source: 'user'
+  } }
+  const event = (item, minute = 1) => ({
+    type: 'event_msg', timestamp: time(minute), payload: { type: 'item_completed', turn_id: 'turn', item }
+  })
+  const input = { type: 'UserMessage', id: 'first', client_id: 'user1', content: [{ type: 'text', text: secret }] }
+  const answer = { type: 'AgentMessage', id: 'reply', phase: 'final_answer', content: [{ type: 'Text', text: 'Great question' }] }
+  write(codex, [meta, event(input), event({ ...input, client_id: 'user2', id: 'second' }, 4),
+    event({ ...answer, id: 'comment', phase: 'commentary' }), event(answer, 5),
+    { type: 'response_item', timestamp: time(1), payload: {type:'message', role:'user', content:[{type:'input_text',text:secret}]} },
+    { type: 'event_msg', timestamp: time(1), payload: { type: 'user_message', client_id: 'user1', message: secret } },
+    event({ type: 'Reasoning', id: 'private', content: answer.content }),
+    { type: 'event_msg', timestamp: time(5), payload: {type:'token_count', info:{total_token_usage:{total_tokens:125}}} }
+  ])
+  write('.codex/archived_sessions/duplicate.jsonl', [meta, event(input), event(answer, 5)])
+  for (const kind of ['automation', 'guardian_review', 'subagent', 'memory_consolidation']) {
+    write('.codex/archived_sessions/' + kind + '.jsonl', [{ ...meta, payload: { ...meta.payload, id: kind, thread_source: kind } }, event(input)])
+  }
+  const stats = await run()
+  assert.deepEqual([stats.apps[0]?.name, stats.prompts, stats.minutes, stats.chats, stats.apps[0]?.tokens], ['Codex',2,3,1,125])
+  assert.equal(stats.words, undefined)
+  const extended = await run(true)
+  assert.deepEqual(extended.words, { human: 2, ai: 2, phrases: [{name:'great question',count:1}] })
+  assert.ok(!JSON.stringify(extended).includes(secret))
+})
+
+test('compressed Codex Desktop history appears in rankings without plaintext rollouts', async t => {
+  const { write, run } = fixture(t)
+  const file = write(codex + '.zst', [])
+  const meta = {type:'session_meta',timestamp:time(),payload:{id:'desktop',source:'vscode',originator:'Codex Desktop',thread_source:'user'}}
+  const input = {type:'event_msg', timestamp:time(1), payload:{type:'item_completed',item:{
+    type:'UserMessage', id:'prompt', content:[{type:'text',text:secret}]
+  }}}
+  writeFileSync(file, zstdCompressSync(Buffer.from([meta,input].map(row => JSON.stringify(row)).join('\n'))))
+  const report = await run()
+  assert.deepEqual(report.apps, [{name:'Codex',prompts:1,tokens:null,monthly}])
+})

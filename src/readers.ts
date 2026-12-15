@@ -2,7 +2,7 @@ import type { Usage } from './stats.js'
 import { readdirSync } from 'node:fs'
 import { basename, dirname } from 'node:path'
 import { zstdDecompressSync } from 'node:zlib'
-import { database, files, limit, lines, local } from './storage.js'
+import { database, files, limit, lines, local, rolloutLines } from './storage.js'
 
 type Row = Record<string, any>
 interface Counter {
@@ -20,7 +20,7 @@ const id = (v: unknown) => typeof v === 'string' && v.length <= 256 ? v : ''
 const timeOf = (v: unknown) => typeof v === 'string' ? Date.parse(v) : typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : NaN
 const blocks = (v: unknown): Row[] => Array.isArray(v) ? v.filter(b => b && typeof b === 'object') : []
 const textOf = (v: unknown) => typeof v === 'string' ? v : blocks(v)
-  .filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ')
+  .filter(b => (b.type === 'text' || b.type === 'Text') && typeof b.text === 'string').map(b => b.text).join(' ')
 const automatic = (r: Row) => r.isMeta || r.isCompactSummary || r.isAutomation || r.automation_id || r.scheduled ||
   r.isSynthetic || r.isApiErrorMessage || r.isHeartbeat || r.isCron || r.cronJobId || r.isSystemMessage
 
@@ -67,11 +67,11 @@ export function claude(home: string, c: Counter) {
 // Rollouts mirror the same exchanges as response_items and event_msgs.
 // Count the event copy only, except for tool invocations. Token snapshots
 // are cumulative, and may repeat after a context update or session resume.
-export function codex(home: string, c: Counter) {
+export async function codex(home: string, c: Counter) {
   for (const dir of ['sessions', 'archived_sessions']) {
-    for (const path of files(home, ['.codex', dir], 3, c.warn)) {
+    for (const path of files(home, ['.codex', dir], 3, c.warn, true)) {
       let chat = '', opened = NaN, human = false, baseline: number | undefined
-      lines(path, c.warn, r => {
+      await rolloutLines(path, c.warn, r => {
         const p = r.payload
         if (!p) return
         const t = timeOf(r.timestamp)
@@ -80,9 +80,12 @@ export function codex(home: string, c: Counter) {
           chat = id(p.id)
           opened = timeOf(p.timestamp ?? r.timestamp)
           const parent = id(p.source?.subagent?.thread_spawn?.parent_thread_id) || id(p.parent_thread_id)
-          if (parent) c.child(chat, parent, opened)
-          human = !parent && !p.forked_from_id && !automatic(p) && [undefined, 'cli', 'vscode', 'appServer', 'app_server'].includes(p.source)
-            && !/openclaw|hermes|automation|cron/i.test(id(p.originator) + id(p.thread_source))
+          if (parent && (!p.thread_source || p.thread_source === 'subagent')) c.child(chat, parent, opened)
+          const interactive = [undefined, 'cli', 'vscode', 'appServer', 'app_server'].includes(p.source)
+            || (p.source === 'mcp' && p.originator === 'Codex Desktop')
+          human = interactive && !parent && !p.forked_from_id && !automatic(p)
+            && (!p.thread_source || p.thread_source === 'user')
+            && !/openclaw|hermes|automation|cron/i.test(id(p.originator))
           return
         }
         if (!chat || !human || automatic(p) || !Number.isFinite(t)) return
@@ -103,10 +106,23 @@ export function codex(home: string, c: Counter) {
           return
         }
         if (!c.within(t)) return
-        const key = chat + ':' + (id(p.client_id) || id(p.id) || t)
         if (r.type === 'event_msg') {
-          if (p.type === 'user_message' && typeof p.message === 'string') c.prompt(key, t, chat, opened, c.words ? p.message : undefined)
-          if (p.type === 'agent_message' && c.words && (!p.phase || p.phase === 'final_answer')) c.reply(key, textOf(p.message))
+          // Newer rollouts persist completed items instead of legacy message events.
+          // A single turn can contain several actual prompts, each with its own client ID.
+          const completed = p.type === 'item_completed'
+          const item = completed ? p.item : p
+          if (!item || automatic(item)) return
+          const key = chat + ':' + (id(item.client_id) || id(item.id) || t)
+          const body = completed ? item.content : item.message
+          const isPrompt = completed
+            ? item.type === 'UserMessage' && Array.isArray(body) && body.length > 0
+            : item.type === 'user_message' && typeof body === 'string'
+          if (isPrompt) {
+            c.prompt(key, t, chat, opened, c.words ? textOf(body) : undefined)
+          }
+          if (c.words && item.type === (completed ? 'AgentMessage' : 'agent_message') && (!item.phase || item.phase === 'final_answer')) {
+            c.reply(key, textOf(body))
+          }
         }
         if (r.type === 'response_item' && ['function_call','custom_tool_call'].includes(p.type)) c.tool(id(p.call_id), id(p.name))
       })

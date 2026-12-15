@@ -54,6 +54,8 @@ main { overflow:auto; padding:0 11px; flex:1; display:flex; flex-direction:colum
 main > * { flex:none }
 footer { margin:11px 2px 1px; display:grid; grid-template-columns:24fr 18fr 28fr 31fr; gap:2px; font-size:15px; position:relative }
 footer span, #sources { min-height:25px; padding:3px 10px; text-align:left; box-shadow:var(--sunken); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+body:not(.portrait) #source-count, .portrait #sources { display:none }
+#sources { color:navy; text-decoration:underline }
 footer::after { content:""; position:absolute; right:3px; bottom:3px; width:18px; height:18px; background:repeating-linear-gradient(-45deg,#fff 0 1px,gray 1px 3px,transparent 3px 5px); clip-path:polygon(100% 0,100% 100%,0 100%) }
 
 /* Intro, time and activity */
@@ -134,9 +136,20 @@ dd { font-weight:bold; font-size:18px }
 #save i { --size:28px }
 #intro:not([hidden]) ~ .actions #save { display:none }
 dialog { width:min(510px,90vw); padding:6px }
+dialog[open] { display:flex; flex-direction:column }
 dialog::backdrop { background:#0003 }
-dialog #info { padding:3px 18px 12px; line-height:1.4 }
-dialog form { padding:0 18px 14px; text-align:right }
+dialog #info { overflow:auto; padding:3px 18px 12px; line-height:1.4 }
+dialog form { padding:0 18px 14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end }
+.connections { margin:12px 0 }
+.connections p { margin:0; padding:9px 8px; display:flex; align-items:center; gap:8px; font-size:16px; text-align:right }
+.connections i { --size:24px }
+.connections b { margin-right:auto; white-space:nowrap }
+.connections p + p { border-top:1px solid var(--pale) }
+@media (max-width:510px) {
+  .connections p { flex-wrap:wrap; gap:1px 8px; font-size:14px; padding:3px 8px }
+  .connections b { min-width:calc(100% - 32px); text-align:left }
+  dialog button { padding:8px }
+}
 dialog h2 { font-size:19px }
 dialog button { min-width:100px }
 #preview { position:fixed; inset:auto 0 0; background:var(--gray); padding:10px; display:flex; justify-content:center; gap:10px }
@@ -196,7 +209,7 @@ dialog button { min-width:100px }
 .portrait #save i { --size:32px }
 .portrait #save::after { content:""; position:absolute; z-index:1; background:url(icons.png) center -672px/100% auto; image-rendering:pixelated; height:48px; width:48px; bottom:-29px; right:-2px }
 .portrait footer { margin-top:13px; font-size:17px }
-.portrait footer > span, .portrait #sources { min-height:32px; padding:5px 10px }
+.portrait footer > span { min-height:32px; padding:5px 10px }
 .portrait aside { position:absolute; display:flex; flex-direction:column; left:0; top:37px; bottom:92px; width:120px; text-align:center; color:white; text-shadow:1px 1px #004040; gap:38px }
 aside i { --size:64px; display:block; margin:0 auto 6px }
 aside div:last-child { margin-top:auto }

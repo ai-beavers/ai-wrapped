@@ -30,7 +30,7 @@
         </div></details>
         <details><summary><u>V</u>iew</summary><div class="raised">
           <button id="monthly" disabled>Monthly prompts</button>
-          <button id="coverage">Source coverage</button>
+          <button id="connections" aria-haspopup="dialog">Connections...</button>
           <button data-action="save" disabled>Preview image</button>
         </div></details>
         <details><summary><u>T</u>ools</summary><div class="raised">
@@ -100,7 +100,8 @@
       </main>
       <footer>
         <span id="status" role="status">Ready</span>
-        <button data-action="coverage" id="sources">Sources</button>
+        <button data-action="connections" id="sources" aria-haspopup="dialog" title="View Connections">Connections</button>
+        <span id="source-count"></span>
         <span id="ratio">Local processing</span>
         <span id="period"></span>
       </footer>
@@ -114,7 +115,10 @@
   <dialog class="raised" aria-labelledby="info-title">
     <h2 id="info-title"></h2>
     <div id="info"></div>
-    <form method="dialog"><button class="primary">OK</button></form>
+    <form method="dialog">
+      <button type="button" id="rescan" hidden>Scan stats only</button>
+      <button class="primary" autofocus>OK</button>
+    </form>
   </dialog>
   <div id="preview" hidden>
     <button id="cancel">Cancel</button>

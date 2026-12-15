@@ -67,7 +67,7 @@ export async function scan(home: string, words: boolean, now = new Date()): Prom
       } else human += n
     }
     try {
-      read(home, {
+      await read(home, {
         words, within, warn,
         prompt(id, time, chat, opened, text) {
           if (!within(time) || prompts.has(id)) return

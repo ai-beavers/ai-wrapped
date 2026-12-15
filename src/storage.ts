@@ -1,6 +1,8 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, readdirSync } from 'node:fs'
 import { join, relative, resolve } from 'node:path'
 import { pathToFileURL } from 'node:url'
+import { pipeline } from 'node:stream/promises'
+import { constants as zstd, createZstdDecompress } from 'node:zlib'
 import { DatabaseSync } from 'node:sqlite'
 
 export const limit = 4 * 1024 * 1024
@@ -21,54 +23,105 @@ export function local(home: string, ...segments: string[]) {
   return path
 }
 
-export function* files(home: string, roots: string[], depth: number, warn: Warn): Generator<string> {
+export function* files(home: string, roots: string[], depth: number, warn: Warn, archives = false): Generator<string> {
   try {
     const dir = local(home, ...roots)
     if (!dir) return
-    for (const entry of readdirSync(dir, { withFileTypes: true })) {
-      if (entry.isFile() && entry.name.endsWith('.jsonl')) yield join(dir, entry.name)
-      if (depth && entry.isDirectory()) yield* files(home, [...roots, entry.name], depth - 1, warn)
+    const entries = readdirSync(dir, { withFileTypes: true })
+    const plain = new Set(entries.filter(e => e.isFile() && e.name.endsWith('.jsonl')).map(e => e.name))
+    for (const entry of entries) {
+      if (plain.has(entry.name) || (archives && entry.isFile() && entry.name.endsWith('.jsonl.zst')
+        && !plain.has(entry.name.slice(0, -4)))) yield join(dir, entry.name)
+      if (depth && entry.isDirectory()) yield* files(home, [...roots, entry.name], depth - 1, warn, archives)
     }
   } catch { warn() }
 }
 
-// Buffer only one record. Skip oversized lines before UTF-8 conversion or JSON.parse.
-// Limit reads to the size when opened, even if an agent keeps appending.
-export function lines(path: string, warn: Warn, handle: (row: Record<string, any>) => void, index = false) {
+type Handle = (row: Record<string, any>) => void
+const flags = constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0)
+const chunkSize = 64 * 1024
+
+function fileSize(fd: number) {
+  const stat = fstatSync(fd)
+  if (!stat.isFile()) throw Error()
+  return stat.size
+}
+
+function* chunks(fd: number, size: number, offset = 0) {
+  while (offset < size) {
+    const buf = Buffer.allocUnsafe(Math.min(size - offset, chunkSize))
+    const n = readSync(fd, buf, 0, buf.length, offset)
+    if (!n) throw Error()
+    offset += n
+    yield buf.subarray(0, n)
+  }
+}
+
+// Skip oversized records before decoding. A UTF-8 character may span chunks.
+function records(warn: Warn, handle: Handle, index = false) {
+  let size = 0
+  const parts: Buffer[] = []
+  function flush() {
+    if (size > limit) warn()
+    else if (size > 0) {
+      try {
+        const value = JSON.parse(Buffer.concat(parts, size).toString())
+        if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
+        handle(value)
+      } catch { warn() }
+    }
+    parts.length = size = 0
+  }
+  function push(buf: Buffer) {
+    let pos = 0
+    while (pos < buf.length) {
+      const newline = index ? -1 : buf.indexOf(10, pos)
+      const end = newline < 0 ? buf.length : newline
+      size += end - pos
+      if (size <= limit) parts.push(buf.subarray(pos, end))
+      if (newline >= 0) flush()
+      pos = end + 1
+    }
+  }
+  return { push, flush }
+}
+
+export function lines(path: string, warn: Warn, handle: Handle, index = false) {
   let fd: number | undefined
   try {
-    fd = openSync(path, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0))
-    const stat = fstatSync(fd)
-    if (!stat.isFile()) throw Error()
-    let remaining = stat.size, size = 0
-    const parts: Buffer[] = []
-    function flush() {
-      if (size > limit) warn()
-      else if (size > 0) {
-        try {
-          const value = JSON.parse(Buffer.concat(parts, size).toString())
-          if (!value || typeof value !== 'object' || Array.isArray(value)) throw Error()
-          handle(value)
-        } catch { warn() }
+    fd = openSync(path, flags)
+    const rows = records(warn, handle, index)
+    for (const buf of chunks(fd, fileSize(fd))) rows.push(buf)
+    rows.flush()
+  } catch { warn() }
+  finally { if (fd !== undefined) closeSync(fd) }
+}
+
+export async function rolloutLines(path: string, warn: Warn, handle: Handle) {
+  if (!path.endsWith('.zst')) return lines(path, warn, handle)
+  let fd: number | undefined
+  try {
+    fd = openSync(path, flags)
+    const size = fileSize(fd)
+    const rows = records(warn, handle)
+    let offset = 0
+    // Node can stop at the first Zstd frame even when more share its last
+    // input chunk. Resume at the consumed byte count, keeping partial lines.
+    while (offset < size) {
+      const decoder = createZstdDecompress({ chunkSize, params: { [zstd.ZSTD_d_windowLogMax]: 26 } })
+      try {
+        await pipeline(chunks(fd, size, offset), decoder, async stream => {
+          for await (const chunk of stream) rows.push(chunk)
+        })
+      } catch (error) {
+        // A completed frame can abort the upstream read-ahead.
+        const code = (error as NodeJS.ErrnoException).code
+        if (!decoder.readableEnded || (code !== 'ABORT_ERR' && code !== 'ERR_STREAM_PREMATURE_CLOSE')) throw error
       }
-      parts.length = size = 0
+      if (!decoder.bytesWritten) throw Error()
+      offset += decoder.bytesWritten
     }
-    while (remaining > 0) {
-      const buf = Buffer.allocUnsafe(Math.min(remaining, 64 * 1024))
-      const read = readSync(fd, buf)
-      if (!read) break
-      remaining -= read
-      let pos = 0
-      while (pos < read) {
-        let end = index ? -1 : buf.indexOf(10, pos)
-        if (end < 0 || end > read) end = read
-        size += end - pos
-        if (size <= limit) parts.push(buf.subarray(pos, end))
-        if (end < read) flush()
-        pos = end + 1
-      }
-    }
-    flush()
+    rows.flush()
   } catch { warn() }
   finally { if (fd !== undefined) closeSync(fd) }
 }

@@ -6,14 +6,14 @@
 
 ## Try it
 
-Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.0) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.0.zip), extract it and open a terminal in the project folder.
+Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.1) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.1.zip), extract it and open a terminal in the project folder.
 
 ```sh
 npm ci
 npm run demo
 ```
 
-The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. Use **View → Source coverage** to see what counted. Click an app name to see monthly activity and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
+The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. Use **View → Connections** to see which apps contributed prompts and which had missing or incomplete records. Click an app name to see monthly activity and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
 
 ## What stays on your computer
 
@@ -24,10 +24,12 @@ Only aggregate numbers and predefined labels go to the window and the exported i
 | Source | Local records checked under your home folder |
 | --- | --- |
 | Claude Code | `.claude/projects` |
-| Codex | `.codex/sessions` and `.codex/archived_sessions` |
+| Codex | `.codex/sessions` and `.codex/archived_sessions` (JSONL and Zstandard) |
 | Hermes | `.hermes/state.db` |
 | OpenClaw | `.openclaw/agents` |
 | Grok Bot | No verified personal history reader yet. Excluded from totals. |
+
+Codex works without a second sign-in. AI Wrapped recognizes both legacy message events and completed desktop items. It skips automated runs and avoids counting the model’s copy of a prompt. Grok Bot shows [usage charts](https://docs.grok.com/grok-bot/settings-and-notifications), but no supported personal activity feed has been verified.
 
 A recap covers the supported records you still have on this device. Synced browser chats, deleted history and activity on other machines can be absent. Tool and skill rankings cover recognized calls only. Report gaps with synthetic examples. Please keep transcripts, usernames and private file paths out of issues.
 

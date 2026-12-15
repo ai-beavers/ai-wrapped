@@ -3,6 +3,7 @@ import { app, dialog, nativeImage } from 'electron'
 import { strict as assert } from 'node:assert'
 import { mkdtempSync, mkdirSync, writeFileSync, existsSync } from 'node:fs'
 import { tmpdir } from 'node:os'
+import { zstdCompressSync } from 'node:zlib'
 import { join } from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
 import { launch } from '../dist/desktop.js'
@@ -41,9 +42,16 @@ async function test(win) {
   if (!demo) {
     await waitFor(() => visible('generate'), 'Generate button')
     await screen('intro')
-    await click('generate')
+    await click('sources')
+    const sources = () => run('document.querySelector("dialog[open] .connections").innerText')
+    assert.match(await sources(), /Codex\s*Ready to check/)
+    assert.match(await sources(), /Grok Bot\s*Unavailable/)
+    await click('rescan')
     await waitFor(() => run("document.getElementById('status').textContent === 'No history found'"), 'empty state')
     assert.equal(await run('window.wrapped.save()'), false)
+    await click('connections')
+    assert.match(await sources(), /Codex\s*No matching records/)
+    await run('document.querySelector("dialog").close()')
     const directory = join(home, '.claude/projects/smoke')
     mkdirSync(directory, { recursive: true })
     const record = (uuid, role, content) => JSON.stringify({
@@ -54,11 +62,32 @@ async function test(win) {
       record('1', 'user', 'synthetic secret-canary'),
       record('2', 'assistant', [{ type: 'text', text: 'Great question!' }])
     ].join('\n') + '\n')
+    const sessions = join(home, '.codex/sessions')
+    mkdirSync(sessions, { recursive: true })
+    const timestamp = new Date().toISOString()
+    const rows = [
+      { type: 'session_meta', timestamp, payload: { id: 'desktop', source: 'vscode', thread_source: 'user' } },
+      { type: 'event_msg', timestamp, payload: { type: 'item_completed', item: {
+        type: 'UserMessage', id: 'input', content: [{ type: 'text', text: 'secret-canary' }]
+      } } }
+    ]
+    writeFileSync(join(sessions, 'example.jsonl.zst'), zstdCompressSync(rows.map(r => JSON.stringify(r)).join('\n')))
     await click('generate')
     await waitFor(() => visible('words'), 'optional word analysis')
     const basic = await run('window.wrapped.scan(false)')
-    assert.equal(basic.prompts, 1)
+    assert.equal(basic.prompts, 2)
+    assert.match(await run('document.querySelector("#apps tbody").innerText'), /Codex/)
     assert.equal(basic.words, undefined)
+    await click('sources')
+    assert.match(await sources(), /Claude Code\s*Included · 1 prompt/)
+    assert.match(await sources(), /Codex\s*Included · 1 prompt/)
+    await screen('connections')
+    writeFileSync(join(directory, 'truncated.jsonl'), '{')
+    await click('rescan')
+    await waitFor(() => run("document.getElementById('status').textContent === 'Partial coverage'"), 'partial refresh')
+    await click('connections')
+    assert.match(await sources(), /Claude Code\s*Partial · 1 prompt/)
+    await run('document.querySelector("dialog").close()')
     await click('save')
     await waitFor(() => visible('confirm'), 'stats-only preview')
     await click('cancel')
@@ -84,6 +113,11 @@ async function test(win) {
     await waitFor(() => run('innerWidth === 360'), 'narrow window')
     await screen('narrow')
     assert.ok(await run('document.documentElement.scrollWidth <= innerWidth'))
+    await click('sources')
+    assert.ok(await run('document.querySelector("dialog").scrollWidth <= document.querySelector("dialog").clientWidth'))
+    assert.equal(await visible('rescan'), false)
+    await screen('connections-narrow')
+    await run('document.querySelector("dialog").close()')
   }
   await click('save')
   await waitFor(() => visible('confirm'), 'portrait preview')
