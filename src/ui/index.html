@@ -34,7 +34,7 @@
           <button data-action="save" disabled>Preview image</button>
         </div></details>
         <details><summary><u>T</u>ools</summary><div class="raised">
-          <button data-action="words" disabled>Add word counts and AI slop</button>
+          <button data-action="words" disabled>Analyze words and AI phrases locally</button>
           <button data-action="generate">Refresh stats only</button>
         </div></details>
         <details><summary><u>H</u>elp</summary><div class="raised">
@@ -71,23 +71,32 @@
           </div>
           <div class="grid">
             <section id="apps">
-              <div class="label"><h2>Most-used AI apps</h2><span id="average"></span></div>
+              <div class="label"><h2>AI usage by app</h2><span id="average"></span></div>
               <div class="inset">
-                <table aria-label="Most-used AI apps">
-                  <thead><tr><th>Application</th><th>Prompt share</th><th aria-sort="descending">Prompts</th><th>Tokens</th></tr></thead>
+                <table aria-label="Prompt counts and token counts with each app’s share of each total">
+                  <thead><tr><th>Application</th><th title="Count and share of all prompts">Prompts</th><th title="Count and share of recorded tokens">Tokens</th></tr></thead>
                   <tbody></tbody>
                 </table>
               </div>
             </section>
+            <section class="group">
+              <div class="label"><h2>Skills used</h2><button id="all-skills" aria-label="View all recorded skills" aria-haspopup="dialog">...</button></div>
+              <dl id="skills"></dl>
+            </section>
             <section class="group"><h2>Tool calls</h2><dl id="tools"></dl></section>
-            <section class="group"><h2>Skills used</h2><dl id="skills"></dl></section>
-            <section class="group agents"><h2>Agent runs</h2><dl id="runs"></dl></section>
+            <section class="group agents">
+              <div class="label"><h2>Agent runs</h2><button id="timing" aria-label="View subagent timing coverage" aria-haspopup="dialog">...</button></div>
+              <dl id="runs"></dl>
+            </section>
             <section id="language" class="inset">
-              <button id="words">Add word counts and AI slop</button>
+              <div id="word-intro">
+                <div><b>You vs. AI</b><span>Compare word counts in saved chats and spot AI clichés like “Great question!”</span></div>
+                <button id="words">Analyze locally</button>
+              </div>
               <div id="totals" hidden>
                 <div>Your words<strong id="human"></strong></div>
                 <div>AI words<strong id="ai"></strong></div>
-                <div><b>AI slop</b><span id="phrase"></span><strong id="replies"></strong></div>
+                <div><b>Top AI cliché</b><span id="phrase"></span><strong id="replies"></strong></div>
               </div>
             </section>
           </div>

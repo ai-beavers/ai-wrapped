@@ -12,7 +12,8 @@ interface Counter {
   prompt(id: string, time: number, chat: string, opened: number, text?: string): void
   reply(id: string, text: string, fragment?: string): void
   tokens(id: string, total: number | Usage): void
-  tool(id: string, tool: string, skill?: string): void
+  tool(id: string, tool: string): void
+  skill(id: string, name: string): void
   child(id: string, parent: string, begin: number, end?: number): void
 }
 
@@ -21,14 +22,15 @@ const timeOf = (v: unknown) => typeof v === 'string' ? Date.parse(v) : typeof v 
 const blocks = (v: unknown): Row[] => Array.isArray(v) ? v.filter(b => b && typeof b === 'object') : []
 const textOf = (v: unknown) => typeof v === 'string' ? v : blocks(v)
   .filter(b => (b.type === 'text' || b.type === 'Text') && typeof b.text === 'string').map(b => b.text).join(' ')
-const automatic = (r: Row) => r.isMeta || r.isCompactSummary || r.isAutomation || r.automation_id || r.scheduled ||
+const automatic = (r: Row, allowMeta = false) => (!allowMeta && r.isMeta) || r.isCompactSummary || r.isAutomation || r.automation_id || r.scheduled ||
   r.isSynthetic || r.isApiErrorMessage || r.isHeartbeat || r.isCron || r.cronJobId || r.isSystemMessage
 
 function tools(c: Counter, content: unknown) {
   for (const b of blocks(content)) {
     if (b.type !== 'tool_use' && b.type !== 'toolCall') continue
     const name = id(b.name)
-    c.tool(id(b.id), name, name === 'Skill' ? id(b.input?.skill) : undefined)
+    c.tool(id(b.id), name)
+    if (name === 'Skill') c.skill(id(b.id), id(b.input?.skill))
   }
 }
 
@@ -66,9 +68,14 @@ export function claude(home: string, c: Counter) {
       const child = childFile || r.isSidechain || r.agentId
       if (child && (sdk || sessions.get(chat) === 'sdk')) return
       if (sdk && !sessions.has(chat)) sessions.set(chat, 'sdk')
+      // A direct slash command can produce only a launch marker. A tool call
+      // produces the same marker with its original ID, so both share a key.
+      if (!sdk && r.isMeta && r.type === 'user' && r.invokedSkill && c.within(t) && !automatic(r, true)) {
+        c.skill(id(r.sourceToolUseID) || id(r.uuid), id(r.invokedSkill.name))
+      }
       if (automatic(r)) return
       if (!Number.isFinite(opened)) opened = t
-      if (child) c.child(id(r.agentId) || (childFile ? fallback.replace(/^agent-/, '') : ''), chat, opened)
+      if (child) c.child(id(r.agentId) || (childFile ? fallback.replace(/^agent-/, '') : ''), chat, t)
       if (!c.within(t)) return
       const body = m.content
       if (!child && claudeInput(r)) {
@@ -123,7 +130,7 @@ export function claude(home: string, c: Counter) {
 export async function codex(home: string, c: Counter) {
   for (const dir of ['sessions', 'archived_sessions']) {
     for (const path of files(home, ['.codex', dir], 3, c.warn, true)) {
-      let chat = '', opened = NaN, human = false, baseline: number | undefined
+      let chat = '', childParent = '', opened = NaN, human = false, baseline: number | undefined
       await rolloutLines(path, c.warn, r => {
         const p = r.payload
         if (!p) return
@@ -133,7 +140,9 @@ export async function codex(home: string, c: Counter) {
           chat = id(p.id)
           opened = timeOf(p.timestamp ?? r.timestamp)
           const parent = id(p.source?.subagent?.thread_spawn?.parent_thread_id) || id(p.parent_thread_id)
-          if (parent && (!p.thread_source || p.thread_source === 'subagent')) c.child(chat, parent, opened)
+          childParent = !p.thread_source || p.thread_source === 'subagent' ? parent : ''
+          // Repeated session metadata is a start marker, never evidence of later activity.
+          if (childParent) c.child(chat, childParent, opened, opened)
           const interactive = [undefined, 'cli', 'vscode', 'appServer', 'app_server'].includes(p.source)
             || (p.source === 'mcp' && p.originator === 'Codex Desktop')
           human = interactive && !parent && !p.forked_from_id && !automatic(p)
@@ -141,7 +150,9 @@ export async function codex(home: string, c: Counter) {
             && !/openclaw|hermes|automation|cron/i.test(id(p.originator))
           return
         }
-        if (!chat || !human || automatic(p) || !Number.isFinite(t)) return
+        if (!chat || automatic(p) || !Number.isFinite(t)) return
+        if (childParent && c.within(opened) && t > opened) c.child(chat, childParent, t)
+        if (!human) return
         if (r.type === 'event_msg' && p.type === 'token_count') {
           const value = p.info?.total_token_usage?.total_tokens
           if (!Number.isSafeInteger(value) || value < 0) return
@@ -172,6 +183,9 @@ export async function codex(home: string, c: Counter) {
             : item.type === 'user_message' && typeof body === 'string'
           if (isPrompt) {
             c.prompt(key, t, chat, opened, c.words ? textOf(body) : undefined)
+            for (const part of blocks(body)) {
+              if (part.type === 'skill' || part.type === 'Skill') c.skill(key + ':' + id(part.name), id(part.name))
+            }
           }
           if (c.words && item.type === (completed ? 'AgentMessage' : 'agent_message') && (!item.phase || item.phase === 'final_answer')) {
             c.reply(key, textOf(body))

@@ -304,3 +304,69 @@ test('compressed Codex Desktop history appears in rankings without plaintext rol
   const report = await run()
   assert.deepEqual(report.apps, [{name:'Codex',prompts:1,tokens:null,monthly}])
 })
+
+test('longest streak combines local days across apps, counting each day once', async t => {
+  const { write, run } = fixture(t)
+  assert.equal((await run()).streak, null)
+  const day = (d, hour) => new Date(2026, 0, d, hour).toISOString()
+  write(claude, [prompt(0,{timestamp:day(32,23)}), prompt(1,{timestamp:day(30,23)}),
+    prompt(2,{timestamp:day(30,12)}), prompt(3,{timestamp:day(34,12)})])
+  write(codex, [
+    {type:'session_meta',timestamp:day(31,0),payload:{id:'s',source:'cli'}},
+    {type:'event_msg',timestamp:day(31,0),payload:{type:'user_message',message:secret}},
+    {type:'event_msg',timestamp:day(32,1),payload:{type:'user_message',message:secret}}
+  ])
+  const r = await run()
+  assert.equal(r.activeDays, 4)
+  assert.deepEqual(r.streak, {days:3, start:'2026-01-30', end:'2026-02-01'})
+})
+
+test('streak spans daylight saving changes and favors the latest tie', async t => {
+  const previous = process.env.TZ
+  process.env.TZ = 'Europe/Berlin'
+  t.after(() => { if (previous == null) delete process.env.TZ; else process.env.TZ = previous })
+  const { write, run } = fixture(t)
+  const days = (month, start) => [0,1,2].map(n => prompt(month * 10 + n,
+    {timestamp:new Date(2026, month - 1, start + n, 0, 5).toISOString()}))
+  const spring = days(3,28)
+  write(claude, spring)
+  assert.deepEqual((await run()).streak, {days:3, start:'2026-03-28', end:'2026-03-30'})
+  write(claude, [...spring, ...days(10,24)])
+  assert.deepEqual((await run()).streak, {days:3, start:'2026-10-24', end:'2026-10-26'})
+})
+
+test('Claude skill calls reconcile launch markers and hide custom names outside the local window', async t => {
+  const { home, write, run } = fixture(t)
+  const skill = (id, name) => ({type:'tool_use', id, name:'Skill', input:{skill:name}})
+  const launch = (minute, name, sourceToolUseID) => prompt(minute, {
+    isMeta:true, invokedSkill:{name,path:secret}, sourceToolUseID
+  })
+  write('.claude/skills/team-helper/SKILL.md',[secret])
+  write(claude,[prompt(0),{type:'assistant', sessionId:'thread', timestamp:time(1), message:{
+    role:'assistant', content:[skill('a','pack:team-helper'),skill('b','team-helper'),skill('d','uninstalled')]
+  }},launch(2,'team-helper','a'),launch(3,'plan'),launch(3,'plan'),launch(4,'../../private'),
+  {...launch(5,'test'),scheduled:true},{...launch(6,'review'),entrypoint:'sdk-cli'}])
+  const safe = await run()
+  assert.equal(safe.prompts,1)
+  assert.equal(safe.apps[0].skillCalls,4)
+  assert.deepEqual(safe.skills.map(s=>s.count), [2,1,1])
+  assert.ok(!/team-helper|uninstalled|canarySecret/.test(JSON.stringify(safe)))
+  const local = await scan(home,false,now,true)
+  assert.equal(local.skills[0].localName,'/team-helper')
+  assert.ok(!/uninstalled|canarySecret/.test(JSON.stringify(local)))
+})
+
+test('Codex counts explicit skill selections once per prompt and never guesses from message text', async t => {
+  const { write,run }=fixture(t)
+  // A skill fragment with no eligible chat in that app cannot inflate the ranking.
+  write(claude,[prompt(2, {isMeta:true,invokedSkill:{name:'review'}})])
+  const selection={type:'skill',name:'build',path:secret}
+  const input={type:'event_msg',timestamp:time(1),payload:{type:'item_completed',
+    item:{type:'UserMessage',id:'u',content:[selection,selection,{type:'text',text:'$plan /review'}]}}}
+  write(codex,[{type:'session_meta',timestamp:time(),payload:{id:'s',source:'cli'}},input,input])
+  const r=await run()
+  assert.deepEqual(r.skills,[{name:'/build',count:1}])
+  assert.equal(r.apps[0].skillCalls,1)
+  assert.deepEqual(r.tools,[])
+  assert.ok(!JSON.stringify(r).includes(secret))
+})

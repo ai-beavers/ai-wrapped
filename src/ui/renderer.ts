@@ -26,44 +26,74 @@ function count(id: string, value: number, max: number) {
   $(id).title = number(value)
 }
 
-function showTime(minutes: number) {
+function showTime({ minutes, streak }: Report) {
   const hours = Math.floor(minutes / 60)
-  const days = Math.floor(hours / 24)
   $('heading').textContent = 'Time with AI'
   $('duration').textContent = number(hours || Math.floor(minutes))
   $('duration').classList.toggle('long', hours >= 1000)
+  $('duration').title = hours >= 24 ? plural(Math.floor(hours / 24), 'day') + ' and ' + plural(hours % 24, 'hour') : ''
   $('unit').textContent = hours ? (hours === 1 ? 'hour' : 'hours') : (minutes === 1 ? 'minute' : 'minutes')
-  $('subtitle').textContent = days ? plural(days, 'day') + ' and ' + plural(hours % 24, 'hour')
-    : minutes ? plural(Math.floor(minutes), 'minute') + ' with your agents' : 'No time between prompts recorded'
+  const subtitle = $('subtitle')
+  subtitle.replaceChildren()
+  if (streak) {
+    const short = (day: string) => new Date(day + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+    const length = document.createElement('b'), dates = document.createElement('span')
+    length.textContent = plural(streak.days, 'day')
+    dates.textContent = ' · ' + short(streak.start) + (streak.days > 1 ? ' – ' + short(streak.end) : '')
+    subtitle.append('Longest streak ', length, dates)
+  }
 }
 
-function rank(id: string, rows: { name: string; count: number | null }[]) {
-  const list = $(id)
+function rank(list: HTMLElement, rows: { name: string; count: number }[], limit = 3) {
   list.replaceChildren()
   if (!rows.length) list.textContent = 'None recorded'
-  for (const { name, count } of rows.slice(0, 3)) {
+  for (const { name, count } of rows.slice(0, limit)) {
     const pair = document.createElement('div')
     const label = document.createElement('dt')
     label.textContent = name
     label.onmouseenter = () => { label.title = label.scrollWidth > label.clientWidth ? name : '' }
     const value = document.createElement('dd')
-    value.textContent = count == null ? 'N/A' : count >= 100000 ? compact.format(count) : number(count)
-    if (count != null && count >= 100000) value.title = number(count)
+    value.textContent = count >= 100000 ? compact.format(count) : number(count)
+    if (count >= 100000) value.title = number(count)
     pair.append(label, value)
     list.append(pair)
   }
 }
 
-function monthly(r: Report, app?: Report['apps'][number]) {
+// Allocate rounding remainders within each column so its percentages sum to 100.
+function shares(r: Report, column: 'prompts' | 'tokens') {
+  const total = r.apps.reduce((sum, app) => sum + (app[column] ?? 0), 0)
+  const rows = r.apps.map(app => {
+    const value = app[column]
+    const exact = total ? (value ?? 0) * 100 / total : 0
+    return { value, total, exact, percent: Math.floor(exact) }
+  })
+  if (total) {
+    const left = 100 - rows.reduce((sum, row) => sum + row.percent, 0)
+    const byRemainder = rows.toSorted((a, b) => (b.exact - b.percent) - (a.exact - a.percent))
+    for (const row of byRemainder.slice(0, left)) row.percent++
+  }
+  return rows.map(row => {
+    let label = row.percent + '%'
+    if (row.exact > 0 && !row.percent) label = '<1%'
+    if (row.exact < 100 && row.percent === 100) label = '>99%'
+    return { ...row, label }
+  })
+}
+
+function monthly(r: Report, app?: Report['apps'][number], breakdown?: string) {
   const details = [plural(app?.prompts ?? r.prompts, 'prompt') + ' in ' + r.year]
-  if (app?.tokens != null && !app.usage) details.push(plural(app.tokens, 'token'))
+  if (app?.tokens != null) {
+    if (breakdown) details.push(breakdown)
+    if (!app.usage) details.push(plural(app.tokens, 'token'))
+  }
   explain(app?.name ?? 'Monthly prompts', details)
   const info = $('info')
   if (app?.historyPrompts || app?.sdkPrompts) {
     const coverage = document.createElement('p')
     coverage.className = 'coverage'
     coverage.textContent = [
-      app.historyPrompts && number(app.historyPrompts) + ' from local history',
+      app.historyPrompts && number(app.historyPrompts) + ' without token data',
       app.sdkPrompts && plural(app.sdkPrompts, 'SDK input') + ' excluded'
     ].filter(Boolean).join(' · ')
     info.append(coverage)
@@ -106,33 +136,59 @@ function monthly(r: Report, app?: Report['apps'][number]) {
 function applications(r: Report) {
   const body = document.querySelector('tbody')!
   body.replaceChildren()
-  for (const app of r.apps) {
+  const prompts = shares(r, 'prompts'), tokens = shares(r, 'tokens')
+  for (const [i, app] of r.apps.entries()) {
     const row = body.insertRow()
     const icon = document.createElement('i')
     icon.className = names.get(app.name) ?? 'chart'
     const open = document.createElement('button')
     open.title = 'View ' + app.name + ' details'
     open.append(icon, app.name)
-    open.onclick = () => monthly(r, app)
+    open.onclick = () => monthly(r, app, tokens[i].total ?
+      prompts[i].label + ' of prompts · ' + tokens[i].label + ' of recorded tokens' : undefined)
     row.insertCell().append(open)
-    const percent = r.prompts ? app.prompts * 100 / r.prompts : 0
-    const bar = document.createElement('span')
-    bar.className = 'bar'
-    bar.style.setProperty('--share', percent + '%')
-    row.insertCell().append(bar, Math.round(percent) + '%')
-    const prompts = row.insertCell()
-    prompts.textContent = app.prompts >= 100000 ? compact.format(app.prompts) : number(app.prompts)
-    prompts.title = number(app.prompts)
-    const tokens = row.insertCell()
-    tokens.textContent = app.tokens == null ? 'N/A' : app.tokens < 1000 ? number(app.tokens) : compact.format(app.tokens)
-    tokens.title = app.tokens == null ? 'No token counts recorded' : plural(app.tokens, 'token') +
-      (app.usage ? ' including ' + plural(app.usage.cacheRead, 'cache read') : '')
+    shareCell(row.insertCell(), prompts[i], 'prompts')
+    shareCell(row.insertCell(), tokens[i], 'recorded tokens')
   }
+}
+
+function shareCell(cell: HTMLTableCellElement, { value, total, label, exact }: ReturnType<typeof shares>[number], unit: string) {
+  if (value == null) {
+    cell.textContent = 'N/A'
+    cell.title = 'No token counts recorded'
+    return
+  }
+  const stat = document.createElement('span'), bar = document.createElement('span'), percent = document.createElement('span')
+  stat.className = 'stat'
+  bar.className = 'bar'
+  bar.style.setProperty('--share', exact + '%')
+  percent.textContent = total ? label : ''
+  stat.append(value >= (unit === 'prompts' ? 100000 : 1000) ? compact.format(value) : number(value), bar, percent)
+  cell.append(stat)
+  cell.title = number(value) + ' of ' + number(total) + ' ' + unit
+}
+
+function showSkills(r: Report) {
+  const total = r.skills.reduce((sum, s) => sum + s.count, 0)
+  const sources = r.apps.map(a => a.name + ' ' + (a.skillCalls ? number(a.skillCalls) : '(none logged)'))
+  explain('Skills used', [
+    plural(total, 'recorded skill call') + ' across ' + plural(r.skills.length, 'skill'),
+    sources.join(' · '),
+    'Only explicit skill launches and selections count. Custom names appear here when the skill is installed. Saved images hide them.'
+  ])
+  const list = document.createElement('dl')
+  list.className = 'skill-list inset'
+  rank(list, skillNames(r), r.skills.length)
+  $('info').append(list)
+}
+
+function skillNames(r: Report) {
+  return r.skills.map(s => ({ name: s.localName ?? s.name, count: s.count }))
 }
 
 function language(words: Report['words']) {
   $('totals').hidden = !words
-  $('words').hidden = !!words
+  $('word-intro').hidden = !!words
   $('ratio').textContent = 'Stats only'
   if (!words) return
   count('human', words.human, 999999)
@@ -166,16 +222,16 @@ function render(r: Report) {
     $('ratio').textContent = 'Local processing'
     return
   }
-  showTime(r.minutes)
+  showTime(r)
   for (const key of ['sessions','chats','activeDays','prompts'] as const) count(key, r[key], 999999)
   $('average').textContent = r.activeDays ? plural(Math.round(r.prompts / r.activeDays), 'prompt') + ' per active day' : ''
   applications(r)
-  rank('tools', r.tools)
-  rank('skills', r.skills)
-  rank('runs', [
+  rank($('tools'), r.tools)
+  rank($('skills'), document.body.classList.contains('portrait') ? r.skills : skillNames(r))
+  rank($('runs'), [
     { name: 'Subagents', count: r.subagents },
     { name: 'Orchestrators', count: r.orchestrators },
-    { name: 'Peak at once', count: r.peak }
+    ...(r.peak == null ? [] : [{ name: 'Peak overlap', count: r.peak }])
   ])
   language(r.words)
 }
@@ -260,6 +316,7 @@ function preview(open: boolean) {
     scalePreview()
   } else {
     $('stage').style.transform = ''
+    if (report) rank($('skills'), skillNames(report))
   }
   $(open ? 'confirm' : 'save').focus()
 }
@@ -289,6 +346,17 @@ function interactive() {
   $('save').onclick = () => preview(true)
   $('confirm').onclick = save
   $('cancel').onclick = () => preview(false)
+  $('all-skills').onclick = () => { if (report) showSkills(report) }
+  $('timing').onclick = () => {
+    if (!report) return
+    const { peak, subagents, timedSubagents } = report
+    explain('Agent runs', [
+      peak ? plural(peak, 'subagent') + ' active at the busiest point.' : 'No runs had enough timing data to measure overlap.',
+      'Timing available for ' + number(timedSubagents) + ' of ' + plural(subagents, 'subagent') + '.',
+      'Peak overlap uses recorded start and end times. Claude Code and Codex use observed activity. We skip gaps longer than five minutes.',
+      'Orchestrators are parent chats or agents that launched subagents.'
+    ])
+  }
   $('connections').onclick = connections
   $('rescan').onclick = () => {
     dialog.close()
@@ -298,9 +366,10 @@ function interactive() {
   $('help').onclick = () => explain('How we count', [
     'A session starts with a prompt or after a gap of 30 minutes. One chat can span several sessions.',
     'Time with AI adds the gaps between your prompts in each session, up to five minutes per gap. Background runs add no time.',
-    'Apps are ranked by your prompts. Token counts come from recorded usage. N/A means a value was unavailable.',
+    'Each percentage uses its own column total. A single prompt can process a long chat many times. Token counts include reused context when reported. N/A means no token data.',
     'Claude Code skips SDK runs and task notifications. Local history fills in missing chats. Only saved transcripts contribute tokens, tools and words. Cache reads count reused context each time Claude processes it.',
-    'Word counts and common AI phrases are optional. They run locally. Only totals and fixed phrases appear in the report.'
+    'Longest streak counts consecutive local days with at least one prompt across all apps.',
+    'Analyze locally compares your words with AI replies and checks five common English phrases. Each phrase counts once per reply.'
   ])
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-action]')) el.onclick = () => $(el.dataset.action!).click()
   document.addEventListener('click', event => {

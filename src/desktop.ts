@@ -84,7 +84,8 @@ async function portraitPNG(report: Report, demo: boolean) {
     await new Promise<void>((resolve, reject) => {
       portrait.once('closed', () => reject(new Error('Export stopped')))
       page.ipc.once('ready', event => trusted(event, url) ? resolve() : reject())
-      page.send('export', report)
+      const skills = report.skills.map(({ name, count }) => ({ name, count }))
+      page.send('export', { ...report, skills })
     })
     const image = await page.capturePage()
     if (image.isEmpty()) throw new Error('Empty image')

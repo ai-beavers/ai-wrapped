@@ -54,19 +54,22 @@ async function test(win) {
     await run('document.querySelector("dialog").close()')
     const directory = join(home, '.claude/projects/smoke')
     mkdirSync(directory, { recursive: true })
-    const record = (uuid, role, content) => JSON.stringify({
+    mkdirSync(join(home, '.claude/skills/local-sample'), { recursive: true })
+    const record = (uuid, role, content, usage) => JSON.stringify({
       timestamp: new Date().toISOString(), uuid, sessionId: 'a', type: role,
-      message: { role, content }
+      message: { role, content, usage }
     })
     writeFileSync(join(directory, 'a.jsonl'), [
       record('1', 'user', 'synthetic secret-canary'),
-      record('2', 'assistant', [{ type: 'text', text: 'Great question!' }])
+      record('2', 'assistant', [{ type: 'text', text: 'Great question!' }], { input_tokens: 10, output_tokens: 15 }),
+      record('3', 'assistant', [{ type: 'tool_use', name: 'Skill', id: 'tool', input: { skill: 'local-sample' } }])
     ].join('\n') + '\n')
     const sessions = join(home, '.codex/sessions')
     mkdirSync(sessions, { recursive: true })
     const timestamp = new Date().toISOString()
     const rows = [
       { type: 'session_meta', timestamp, payload: { id: 'desktop', source: 'vscode', thread_source: 'user' } },
+      { type: 'event_msg', timestamp, payload: { type: 'token_count', info: {total_token_usage: {total_tokens: 75}} } },
       { type: 'event_msg', timestamp, payload: { type: 'item_completed', item: {
         type: 'UserMessage', id: 'input', content: [{ type: 'text', text: 'secret-canary' }]
       } } }
@@ -78,6 +81,11 @@ async function test(win) {
     assert.equal(basic.prompts, 2)
     assert.match(await run('document.querySelector("#apps tbody").innerText'), /Codex/)
     assert.equal(basic.words, undefined)
+    assert.match(await run('document.querySelector("#word-intro").innerText'), /saved chats/)
+    assert.equal(await run('document.querySelector("#skills dt").innerText'), '/local-sample')
+    assert.deepEqual(await run('Array.from(document.querySelectorAll(".stat span:last-child"), el => el.innerText)'), ['50%', '25%', '50%', '75%'])
+    assert.equal(await run('document.querySelectorAll("#runs dt").length'), 2)
+    await screen('stats-only')
     await click('sources')
     assert.match(await sources(), /Claude Code\s*Included · 1 prompt/)
     assert.match(await sources(), /Codex\s*Included · 1 prompt/)
@@ -90,7 +98,9 @@ async function test(win) {
     await run('document.querySelector("dialog").close()')
     await click('save')
     await waitFor(() => visible('confirm'), 'stats-only preview')
+    assert.equal(await run('document.querySelector("#skills dt").innerText'), 'Custom skill 1')
     await click('cancel')
+    assert.equal(await run('document.querySelector("#skills dt").innerText'), '/local-sample')
     assert.ok(!existsSync(output))
     await click('words')
     await waitFor(async () => !(await visible('words')), 'word counts')
@@ -102,6 +112,19 @@ async function test(win) {
   assert.ok(!(await run('document.body.innerText')).includes('secret-canary'))
   await screen(label)
   if (demo) {
+    assert.match(await run('document.querySelector("#subtitle").innerText'), /Longest streak 42 days/)
+    assert.ok(await run('document.querySelector("#skills").getBoundingClientRect().x < document.querySelector("#tools").getBoundingClientRect().x'))
+    assert.deepEqual(await run('Array.from([2,3], i => Array.from(document.querySelectorAll("td:nth-child("+i+") .stat span:last-child"), el => parseInt(el.innerText)).reduce((a,b)=>a+b))'), [100,100])
+    await click('all-skills')
+    const skills = await run('document.querySelector("#info").innerText')
+    assert.match(skills, /407 recorded skill calls across 3 skills/)
+    assert.match(skills, /Claude Code 312 · Codex 95/)
+    await screen('skills')
+    await run('document.querySelector("dialog").close()')
+    await click('timing')
+    assert.match(await run('document.querySelector("#info").innerText'), /1,742 of 1,836/)
+    await screen('timing')
+    await run('document.querySelector("dialog").close()')
     await click('monthly')
     assert.equal(await run('document.querySelectorAll("dialog[open] .month").length'), 12)
     await run('document.querySelector("dialog").close()')
@@ -110,12 +133,13 @@ async function test(win) {
     assert.match(detail, /Cache reads\s+64,000,000/)
     assert.match(detail, /Cache writes\s+15,000,000/)
     assert.match(detail, /Tokens in saved chats\s+86,400,000/)
-    assert.match(detail, /1,560 from local history · 245 SDK inputs excluded/)
+    assert.match(detail, /1,560 without token data · 245 SDK inputs excluded/)
     await screen('monthly')
     await run('document.querySelector("dialog").close()')
     win.setContentSize(360, 420)
     await waitFor(() => run('innerWidth === 360'), 'narrow window')
     await screen('narrow')
+    assert.ok(await run('Array.from(document.querySelectorAll(".stat")).every(el => el.scrollWidth <= el.clientWidth)'))
     await run('document.querySelector("#apps tbody button").click()')
     assert.ok(await run('document.querySelector(".month .bar").checkVisibility()'))
     assert.ok(await run('document.getElementById("info").scrollWidth <= document.getElementById("info").clientWidth'))

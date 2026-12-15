@@ -6,7 +6,7 @@
 
 ## Try it
 
-Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.2) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.2.zip), extract it and open a terminal in the project folder.
+Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.3) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.3.zip), extract it and open a terminal in the project folder.
 
 ```sh
 npm ci
@@ -17,9 +17,9 @@ The demo uses fictional numbers and never opens AI history. Close it and run `np
 
 ## What stays on your computer
 
-The app works offline after installation. No account, telemetry, upload or stored history. It reads supported records that can contain conversations. The default pass uses structured events for statistics and skips prose analysis. **Add word counts and AI slop** opts into local text processing for that run. It counts words and matches a fixed list of phrases, such as “great question”, once per reply.
+The app works offline after installation. No account, telemetry, upload or stored history. It reads supported records that can contain conversations. The default pass uses structured events for statistics and skips prose analysis. **Analyze locally** opts into local text processing for that run. It counts words and matches a fixed list of phrases, such as “great question”, once per reply.
 
-Only aggregate numbers and predefined labels go to the window and the exported image. Review the numbers before sharing. The app does not search browser profiles, download cloud history, or ask for API keys.
+The desktop window can show custom skill names matched to folder names under `.claude/skills`, `.agents/skills` or `.codex/skills`. It never opens skill files. Custom names are hidden in the share preview, exported image and CLI. Review the numbers before sharing. The app does not search browser profiles, download cloud history, or ask for API keys.
 
 | Source | Local records checked under your home folder |
 | --- | --- |
@@ -37,10 +37,11 @@ A recap covers the supported records you still have on this device. Synced brows
 
 ## How we count
 
-- **Sessions** start with a human prompt after at least 30 minutes of inactivity across the included apps. Returning to an old chat can start a new session.
-- **Time with AI** adds gaps between human prompts within each session, capped at five minutes per gap. One prompt alone adds no time. A bot running overnight adds no time on its own.
-- **Most-used app** ranks by human prompts. Token totals come from recorded usage. Missing usage is unavailable.
-- **Active days** count distinct days with a prompt in the local time zone.
+- **Sessions** start with your first prompt or after at least 30 minutes away. **Time with AI** adds gaps between prompts within each session, capped at five minutes per gap. One prompt alone adds no time.
+- **AI usage by app** shows a count and percentage in each column. Prompts are shares of all recorded prompts. Tokens are shares of reported token usage, including reused context where reported. Prompt history can outlast token records. A short prompt can also send a long context repeatedly. Missing token data appears as N/A.
+- **Longest streak** counts consecutive local calendar days with at least one prompt across all apps this year. Ties show the latest run.
+- **Skills used** counts explicit Claude Skill calls, launch markers and structured Codex skill selections. The details button shows recorded counts per app. Plain text, installed skills and context reminders are never counted as launches.
+- **Peak overlap** counts simultaneous subagent runs with recorded times. For Claude Code and Codex, activity spans consecutive observations up to five minutes apart. The details button shows timing coverage. A single event cannot establish an interval.
 
 ## Run from an agent
 
