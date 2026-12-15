@@ -103,7 +103,14 @@ td i { --size:24px; margin-right:10px }
 td button { display:block; font:inherit; width:100%; min-height:0; padding:0; text-align:left; background:none; box-shadow:none; overflow:hidden; text-overflow:ellipsis }
 td button:focus-visible { outline-offset:0 }
 td button:enabled:hover { background:#eee; text-decoration:underline }
-.coverage { margin:-8px 0 10px; font-size:15px }
+#info:has(.chart-switch) { line-height:1.24 }
+#info:has(.chart-switch) > p { margin:7px 0 }
+.coverage { margin:5px 0; font-size:15px }
+.chart-switch { display:flex; margin:9px 0 }
+dialog .chart-switch button { flex:1; min-width:0; padding-inline:4px; font-size:16px }
+.chart-switch button[aria-pressed=true] { box-shadow:var(--sunken); background:var(--pale); color:navy; font-weight:bold }
+.daily { max-height:172px; overflow:auto; padding:7px 10px; margin-top:10px }
+.daily .month { grid-template-columns:68px 1fr 138px; font-variant-numeric:tabular-nums }
 .usage { display:grid; grid-template-columns:1fr auto; margin:10px 0 12px; font-size:16px }
 .usage dt, .usage dd { padding:1px 9px }
 .usage dd { text-align:right; font-variant-numeric:tabular-nums }
@@ -157,7 +164,8 @@ dialog form { padding:0 18px 14px; display:flex; flex-wrap:wrap; gap:8px; justif
 .connections b { margin-right:auto; white-space:nowrap }
 .connections p + p { border-top:1px solid var(--pale) }
 @media (max-width:510px) {
-  .usage { font-size:14px }
+  .usage, dialog .chart-switch button, .daily { font-size:14px }
+  .daily .month { grid-template-columns:55px 1fr 112px }
   .usage dt, .usage dd { padding-inline:5px }
   .connections p { flex-wrap:wrap; gap:1px 8px; font-size:14px; padding:3px 8px }
   .connections b { min-width:calc(100% - 32px); text-align:left }
@@ -265,6 +273,8 @@ aside div:last-child { margin-top:auto }
     & #average { font-size:14px }
     & .grid { grid-template-columns:100%; grid-template-areas:'apps' 'skills' 'tools' 'agents' 'language'; grid-template-rows:auto 136px 136px 86px auto }
     & td, & th, & td:not(:first-child) { padding:0 5px; font-size:13px }
+    & th span { display:none }
+    & th:last-child { text-transform:capitalize }
     & .stat { display:flex; justify-content:space-between; gap:2px }
     & .stat span:last-child { font-size:12px }
     & .agents dt { font-size:13px }

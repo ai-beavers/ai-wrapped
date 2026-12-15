@@ -9,6 +9,9 @@ const button = (id: string) => $(id) as HTMLButtonElement
 const number = (n: number) => n.toLocaleString('en-US')
 const plural = (n: number, label: string) => number(n) + ' ' + label + (n === 1 ? '' : 's')
 const compact = new Intl.NumberFormat('en-US', { notation: 'compact', maximumFractionDigits: 1, minimumFractionDigits: 1 })
+const shortDate = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' })
+const short = (day: string) => shortDate.format(Date.parse(day))
+const span = (start: string, end: string) => short(start) + (start === end ? '' : ' – ' + short(end))
 const names = new Map([['Claude Code','claude'], ['Codex','codex'], ['Hermes','hermes'], ['OpenClaw','claw']])
 const dialog = document.querySelector('dialog')!
 const menus = document.querySelectorAll('details')
@@ -36,10 +39,9 @@ function showTime({ minutes, streak }: Report) {
   const subtitle = $('subtitle')
   subtitle.replaceChildren()
   if (streak) {
-    const short = (day: string) => new Date(day + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
     const length = document.createElement('b'), dates = document.createElement('span')
     length.textContent = plural(streak.days, 'day')
-    dates.textContent = ' · ' + short(streak.start) + (streak.days > 1 ? ' – ' + short(streak.end) : '')
+    dates.textContent = ' · ' + span(streak.start, streak.end)
     subtitle.append('Longest streak ', length, dates)
   }
 }
@@ -81,7 +83,68 @@ function shares(r: Report, column: 'prompts' | 'tokens') {
   })
 }
 
-function monthly(r: Report, app?: Report['apps'][number], breakdown?: string) {
+function bars(panel: HTMLElement, rows: { label: string; count: number }[]) {
+  const peak = Math.max(1, ...rows.map(row => row.count))
+  for (const { label, count } of rows) {
+    const line = document.createElement('div')
+    line.className = 'month'
+    const bar = document.createElement('span')
+    bar.className = 'bar'
+    bar.style.setProperty('--share', count ? 'max(2px, ' + (100 * count / peak) + '%)' : '0%')
+    const value = document.createElement('b')
+    value.textContent = number(count)
+    line.append(label, bar, value)
+    panel.append(line)
+  }
+}
+
+function note(panel: HTMLElement, text: string) {
+  const line = document.createElement('p')
+  line.className = 'coverage'
+  line.textContent = text
+  panel.append(line)
+}
+
+type AppStats = Report['apps'][number]
+type TokenDays = NonNullable<AppStats['dailyTokens']>
+const sumTokens = (rows: TokenDays) => rows.reduce((n, row) => n + row.tokens, 0)
+
+function dayChart(panel: HTMLElement, days: TokenDays) {
+  const peak = days.reduce((best, row) => row.tokens > best.tokens ? row : best)
+  note(panel, 'Busiest recorded day · ' + short(peak.day) + ' · ' + number(peak.tokens) + ' tokens')
+  const chart = document.createElement('div')
+  chart.className = 'daily inset'
+  chart.tabIndex = 0
+  chart.setAttribute('role', 'region')
+  chart.setAttribute('aria-label', 'Daily token counts')
+  bars(chart, days.toReversed().map(row => ({ label: short(row.day), count: row.tokens })))
+  panel.append(chart)
+}
+
+function earlier(panel: HTMLElement, summary: NonNullable<AppStats['summary']>) {
+  const { from, through, daily, includesCache, tokens } = summary
+  note(panel, 'Claude summary · ' + span(from, through) + ' · ' + plural(daily.length, 'day'))
+  if (includesCache) note(panel, 'Including cache · ' + number(tokens) + ' tokens')
+  else {
+    const total = sumTokens(daily)
+    note(panel, 'Input and output only · ' + number(total) + ' tokens')
+    note(panel, number(tokens - total) + ' cache tokens have no daily breakdown.')
+  }
+  dayChart(panel, daily)
+}
+
+function daily(panel: HTMLElement, through: string, app: AppStats, days: TokenDays) {
+  const { summary, sdkTokens } = app
+  if (summary) note(panel, 'Claude summary · ' + span(summary.from, summary.through) + ' · ' + number(summary.tokens) + ' tokens')
+  note(panel, 'Saved chats · ' + plural(days.length, 'day') + ' · ' + number(sumTokens(days)) + ' tokens')
+  if (sdkTokens) note(panel, 'SDK runs account for ' + number(sdkTokens) + ' of those tokens.')
+  const since = Date.parse(through) - 6 * 86_400_000
+  const recent = days.filter(row => Date.parse(row.day) >= since)
+  note(panel, 'Last 7 days · ' + (recent.length ? number(sumTokens(recent)) + ' tokens (' + plural(recent.length, 'day') + ' recorded)' : 'No daily records'))
+  dayChart(panel, days)
+}
+
+function monthly(r: Report, app?: AppStats, breakdown?: string) {
   const details = [plural(app?.prompts ?? r.prompts, 'prompt') + ' in ' + r.year]
   if (app?.tokens != null) {
     if (breakdown) details.push(breakdown)
@@ -89,15 +152,11 @@ function monthly(r: Report, app?: Report['apps'][number], breakdown?: string) {
   }
   explain(app?.name ?? 'Monthly prompts', details)
   const info = $('info')
-  if (app?.historyPrompts || app?.sdkPrompts) {
-    const coverage = document.createElement('p')
-    coverage.className = 'coverage'
-    coverage.textContent = [
-      app.historyPrompts && number(app.historyPrompts) + ' without token data',
-      app.sdkPrompts && plural(app.sdkPrompts, 'SDK input') + ' excluded'
-    ].filter(Boolean).join(' · ')
-    info.append(coverage)
+  if (app?.streak) {
+    const { days, start, end } = app.streak
+    note(info, 'Longest prompt streak ' + plural(days, 'day') + ' · ' + span(start, end))
   }
+  if (app?.tokenDays) note(info, 'Main chats · ' + plural(app.tokenDays, 'day') + ' with token records')
   if (app?.usage && app.tokens != null) {
     const { input, output, cacheRead, cacheWrite } = app.usage
     const list = document.createElement('dl')
@@ -112,25 +171,43 @@ function monthly(r: Report, app?: Report['apps'][number], breakdown?: string) {
     metric('Cache writes', cacheWrite)
     metric('Cache reads', cacheRead)
     metric('Output', output)
-    metric('Tokens in saved chats', app.tokens)
+    metric('Reported tokens', app.tokens)
     info.append(list)
   }
   const sources = app ? [app] : r.apps
   if (sources.some(source => !source.monthly)) return
-  const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').slice(0, Number(r.through.slice(5, 7)))
-  const counts = months.map((_, i) => sources.reduce((sum, source) => sum + source.monthly![i], 0))
-  const peak = Math.max(1, ...counts)
-  for (const [i, name] of months.entries()) {
-    const line = document.createElement('div')
-    line.className = 'month'
-    const bar = document.createElement('span')
-    bar.className = 'bar'
-    bar.style.setProperty('--share', counts[i] ? 'max(2px, ' + (100 * counts[i] / peak) + '%)' : '0%')
-    const value = document.createElement('b')
-    value.textContent = number(counts[i])
-    line.append(name, bar, value)
-    info.append(line)
+  const panel = document.createElement('div')
+  function prompts() {
+    if (app?.historyPrompts || app?.sdkPrompts) note(panel, [
+      app.historyPrompts && number(app.historyPrompts) + ' from history',
+      app.sdkPrompts && plural(app.sdkPrompts, 'SDK input') + ' excluded'
+    ].filter(Boolean).join(' · '))
+    const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').slice(0, Number(r.through.slice(5, 7)))
+    bars(panel, months.map((label, i) => ({ label, count: sources.reduce((sum, source) => sum + source.monthly![i], 0) })))
   }
+  const charts: [string, () => void][] = [['Monthly prompts', prompts]]
+  const days = app?.dailyTokens, summary = app?.summary
+  if (app && days?.length) charts.push(['Daily tokens', () => daily(panel, r.through, app, days)])
+  if (summary) charts.push(['Earlier days', () => earlier(panel, summary)])
+  if (charts.length > 1) {
+    const toggle = document.createElement('div')
+    toggle.className = 'chart-switch'
+    for (const [label, show] of charts) {
+      const tab = document.createElement('button')
+      tab.id = label.toLowerCase().replace(' ', '-')
+      tab.textContent = label
+      tab.ariaPressed = String(!toggle.childElementCount)
+      tab.onclick = () => {
+        for (const item of toggle.children) item.ariaPressed = String(item === tab)
+        panel.replaceChildren()
+        show()
+      }
+      toggle.append(tab)
+    }
+    info.append(toggle)
+  }
+  prompts()
+  info.append(panel)
 }
 
 function applications(r: Report) {
@@ -145,7 +222,7 @@ function applications(r: Report) {
     open.title = 'View ' + app.name + ' details'
     open.append(icon, app.name)
     open.onclick = () => monthly(r, app, tokens[i].total ?
-      prompts[i].label + ' of prompts · ' + tokens[i].label + ' of recorded tokens' : undefined)
+      (r.prompts ? prompts[i].label + ' of prompts · ' : '') + tokens[i].label + ' of recorded tokens' : undefined)
     row.insertCell().append(open)
     shareCell(row.insertCell(), prompts[i], 'prompts')
     shareCell(row.insertCell(), tokens[i], 'recorded tokens')
@@ -266,6 +343,7 @@ async function generate(words: boolean) {
 function explain(title: string, lines: string[]) {
   $('rescan').hidden = true
   $('info-title').textContent = title
+  $('info').scrollTop = 0
   $('info').replaceChildren(...lines.map(text => {
     const paragraph = document.createElement('p')
     paragraph.textContent = text
@@ -367,8 +445,9 @@ function interactive() {
     'A session starts with a prompt or after a gap of 30 minutes. One chat can span several sessions.',
     'Time with AI adds the gaps between your prompts in each session, up to five minutes per gap. Background runs add no time.',
     'Each percentage uses its own column total. A single prompt can process a long chat many times. Token counts include reused context when reported. N/A means no token data.',
-    'Claude Code skips SDK runs and task notifications. Local history fills in missing chats. Only saved transcripts contribute tokens, tools and words. Cache reads count reused context each time Claude processes it.',
-    'Longest streak counts consecutive local days with at least one prompt across all apps.',
+    'Claude Code prompts skip SDK runs and notifications. Local history fills in missing prompts. Tokens include SDK runs, repeated cache reads and any verified earlier Claude summary. Earlier days show the breakdown Claude saved.',
+    'Codex counts the increases in main chat token totals. Each app may have records for different days.',
+    'A streak counts consecutive local days with a prompt. The main streak combines all apps.',
     'Analyze locally compares your words with AI replies and checks five common English phrases. Each phrase counts once per reply.'
   ])
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-action]')) el.onclick = () => $(el.dataset.action!).click()

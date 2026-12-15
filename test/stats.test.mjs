@@ -10,6 +10,7 @@ import { scan } from '../dist/stats.js'
 const now = new Date(2026, 11, 15, 20)
 const time = (minutes = 0) => new Date(2026, 0, 5, 8, minutes).toISOString()
 const monthly = [1, ...Array(11).fill(0)]
+const streak = { days:1, start:'2026-01-05', end:'2026-01-05' }
 const secret = 'canarySecret'
 const claude = '.claude/projects/example/thread.jsonl'
 const codex = '.codex/sessions/2026/01/05/rollout-thread.jsonl'
@@ -40,7 +41,7 @@ test('absent sources, corrupt and oversized records do not become zero-usage row
   write(claude, ['bad', null, { ...prompt(1), pad: 'x'.repeat(4 * 1024 * 1024) }, prompt(2)])
   const result = await run()
   assert.deepEqual(result.partial, ['Claude Code'])
-  assert.deepEqual(result.apps, [{ name: 'Claude Code', prompts: 1, tokens: null, monthly }])
+  assert.deepEqual(result.apps, [{ name: 'Claude Code', prompts: 1, tokens: null, monthly, streak }])
   assert.equal(result.minutes, 0)
   assert.equal(result.through, '2026-12-15')
 })
@@ -100,7 +101,7 @@ test('Claude recovers missing sessions from dated history without replaying reta
   assert.ok(!JSON.stringify(r).includes(secret))
 })
 
-test('Claude drops system notifications and SDK runs while keeping Desktop human prompts', async t => {
+test('Claude counts standalone SDK usage once without treating it as personal activity', async t => {
   const { write, run } = fixture(t)
   const sdk = prompt(1,{sessionId:'bot',entrypoint:'sdk-cli',turnOrigin:'sdk'})
   write(claude,[prompt(0,{entrypoint:'claude-desktop',promptSource:'sdk',origin:{kind:'human'}}),
@@ -121,8 +122,10 @@ test('Claude drops system notifications and SDK runs while keeping Desktop human
   const r = await run(true)
   assert.deepEqual([r.prompts,r.chats,r.minutes,r.subagents,r.words.human], [1,1,0,0,1])
   assert.deepEqual(r.tools, [])
-  assert.equal(r.apps[0].tokens, null)
+  assert.equal(r.apps[0].tokens, 259)
+  assert.equal(r.apps[0].sdkTokens, 259)
   assert.equal(r.apps[0].sdkPrompts, 1)
+  assert.deepEqual(r.apps[0].dailyTokens, [{day:'2026-01-05',tokens:259}])
 })
 
 test('Claude recovers inputs alongside assistant-only fragments without reopening chats from last year', async t => {
@@ -144,10 +147,11 @@ test('Codex usage uses only positive deltas this year, conversations can resume 
   const token = (timestamp, n) => ({type:'event_msg',timestamp,payload:{type:'token_count',info:{total_token_usage:{total_tokens:n}}}})
   const msg = (type, phase) => ({type:'event_msg', timestamp:time(), payload:{type,phase,message:secret}})
   write(codex, [{type:'session_meta',timestamp:before,payload:{id:'s',source:'vscode'}},token(before,80),msg('user_message'),
-    token(time(),100),token(time(1),100),token(time(2),150),msg('agent_message','commentary'),msg('agent_message','final_answer')])
+    token(time(),100),token(time(1),100),token(time(2),150),token(new Date(2026,0,6,12).toISOString(),150),msg('agent_message','commentary'),msg('agent_message','final_answer')])
   write('.codex/archived_sessions/child.jsonl', [{type:'session_meta',timestamp:time(8),
     payload:{id:'c',source:{subagent:{thread_spawn:{parent_thread_id:'s'}}}}},msg('user_message')])
   const r = await run(true)
+  assert.equal(r.apps[0].tokenDays, 1)
   assert.deepEqual([r.words.human,r.words.ai,r.apps[0].tokens,r.chats,r.subagents],[1,1,70,0,1])
 })
 
@@ -173,7 +177,7 @@ test('Hermes WAL read leaves no sidecars, skips cron, counts overlapping childre
   const path = join(home,'.hermes')
   const before = readFileSync(join(path,'state.db'))
   const r = await run(true)
-  assert.deepEqual(r.apps,[{name:'Hermes',tokens:15,prompts:1,monthly}])
+  assert.deepEqual(r.apps,[{name:'Hermes',tokens:15,prompts:1,monthly,streak}])
   assert.deepEqual([r.subagents,r.orchestrators,r.peak,r.words.ai],[3,2,2,0])
   assert.deepEqual(r.tools,[{name:'terminal',count:1}])
   assert.deepEqual(readdirSync(path),['state.db'])
@@ -199,7 +203,7 @@ test('OpenClaw prefers current SQLite over indexed JSONL and excludes cron, hear
   event.run(3,JSON.stringify({...prompt,id:'3',message:{...prompt.message,provider:'openclaw'}}),null)
   h.close()
   const r = await run(true)
-  assert.deepEqual(r.apps,[{name:'OpenClaw',prompts:1,tokens:12,monthly}])
+  assert.deepEqual(r.apps,[{name:'OpenClaw',prompts:1,tokens:12,monthly,streak}])
   assert.equal(r.words.ai,1)
 })
 
@@ -302,7 +306,7 @@ test('compressed Codex Desktop history appears in rankings without plaintext rol
   }}}
   writeFileSync(file, zstdCompressSync(Buffer.from([meta,input].map(row => JSON.stringify(row)).join('\n'))))
   const report = await run()
-  assert.deepEqual(report.apps, [{name:'Codex',prompts:1,tokens:null,monthly}])
+  assert.deepEqual(report.apps, [{name:'Codex',prompts:1,tokens:null,monthly,streak}])
 })
 
 test('longest streak combines local days across apps, counting each day once', async t => {
@@ -369,4 +373,87 @@ test('Codex counts explicit skill selections once per prompt and never guesses f
   assert.equal(r.apps[0].skillCalls,1)
   assert.deepEqual(r.tools,[])
   assert.ok(!JSON.stringify(r).includes(secret))
+})
+
+test('Claude adds verified older usage once, keeps cached traffic off the daily chart and rejects overlap', async t => {
+  const { write, run } = fixture(t)
+  const day = '2026-01-03'
+  const summary = {
+    firstSessionDate:day, lastComputedDate:day,
+    dailyModelTokens:[{date:day,tokensByModel:{[secret]:13}}],
+    modelUsage:{[secret]:{inputTokens:10,outputTokens:3,cacheCreationInputTokens:20,cacheReadInputTokens:60}}
+  }
+  write('.claude/stats-cache.json',[summary])
+  const old = await run()
+  assert.equal(old.apps[0]?.tokens,93)
+  assert.deepEqual([old.prompts,old.activeDays,old.streak],[0,0,null])
+  const answer = (id,minutes,n) => ({
+    type:'assistant',timestamp:time(minutes),message:{role:'assistant',id,usage:{input_tokens:2,output_tokens:n}}
+  })
+  write(claude,[prompt(0),prompt(1440),answer('one',2,3),answer('one',3,6),answer('two',1440,9)])
+  const r = await run()
+  const a = r.apps[0]
+  assert.deepEqual(a.summary,{from:day,through:day,daily:[{day,tokens:13}],includesCache:false,tokens:93})
+  assert.deepEqual(a.dailyTokens,[{day:'2026-01-05',tokens:8},{day:'2026-01-06',tokens:11}])
+  assert.deepEqual(a.streak,{days:2,start:'2026-01-05',end:'2026-01-06'})
+  assert.deepEqual(a.usage,{input:14,output:18,cacheWrite:20,cacheRead:60})
+  assert.equal(a.tokens,112)
+  assert.equal(r.prompts,2)
+  assert.ok(!JSON.stringify(r).includes(secret))
+  write('.claude/stats-cache.json',[{...summary,lastComputedDate:'2026-01-05'}])
+  const overlap = await run()
+  assert.equal(overlap.apps[0].tokens,19)
+  assert.equal(overlap.apps[0].summary,undefined)
+  assert.deepEqual(overlap.partial,['Claude Code'])
+})
+
+test('Claude checks summary overlap before deduplication on both local and UTC days', async t => {
+  const previous = process.env.TZ
+  t.after(() => { if (previous == null) delete process.env.TZ; else process.env.TZ = previous })
+  const { write, run } = fixture(t)
+  const day = '2026-01-03'
+  write('.claude/stats-cache.json',[{
+    firstSessionDate:day,lastComputedDate:day,
+    dailyModelTokens:[{date:day,tokensByModel:{model:3}}],
+    modelUsage:{model:{inputTokens:1,outputTokens:2,cacheCreationInputTokens:0,cacheReadInputTokens:0}}
+  }])
+  const reply = (timestamp,n) => ({
+    type:'assistant',timestamp,message:{role:'assistant',id:'same',usage:{input_tokens:0,output_tokens:n}}
+  })
+  const before = reply('2026-01-03T22:59:00Z',3)
+  const after = reply('2026-01-04T06:00:00Z',8)
+  for (const [zone,rows] of [
+    ['Europe/Berlin',[before,after]],
+    ['Europe/Berlin',[after,before]],
+    ['Europe/Berlin',[reply('2026-01-03T23:59:00Z',3),after]],
+    ['America/New_York',[reply('2026-01-04T00:01:00Z',3),after]]
+  ]) {
+    process.env.TZ = zone
+    write(claude,rows)
+    const r = await run()
+    assert.equal(r.apps[0].tokens,8)
+    assert.equal(r.apps[0].summary,undefined)
+    assert.deepEqual(r.apps[0].dailyTokens,[{day:'2026-01-04',tokens:8}])
+    assert.deepEqual(r.partial,['Claude Code'])
+  }
+  write(claude,[reply('2026-01-03T22:59:00Z',0),after])
+  assert.equal((await run()).apps[0].tokens,11)
+})
+
+test('Claude handles split cache writes and mirrored subagent usage without inventing user prompts', async t => {
+  const { write, run } = fixture(t)
+  const row = {type:'assistant',timestamp:time(),requestId:'r',message:{id:'m',role:'assistant',usage:{
+    input_tokens:1,output_tokens:2,cache_creation:{ephemeral_5m_input_tokens:10,ephemeral_1h_input_tokens:40}
+  }}}
+  const nested = {type:'progress',data:{message:row}}
+  for (const total of [undefined,0,50]) {
+    row.message.usage.cache_creation_input_tokens = total
+    write(claude,[nested,nested])
+    const lone = await run()
+    assert.equal(lone.apps[0]?.tokens,53)
+    assert.equal(lone.prompts,0)
+  }
+  delete row.message.usage.cache_creation.ephemeral_1h_input_tokens
+  write(claude,[nested,row])
+  assert.equal((await run()).apps[0]?.tokens,53)
 })

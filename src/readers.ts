@@ -11,7 +11,7 @@ interface Counter {
   warn(): void
   prompt(id: string, time: number, chat: string, opened: number, text?: string): void
   reply(id: string, text: string, fragment?: string): void
-  tokens(id: string, total: number | Usage): void
+  tokens(id: string, total: number | Usage, time?: number, sdk?: boolean): void
   tool(id: string, tool: string): void
   skill(id: string, name: string): void
   child(id: string, parent: string, begin: number, end?: number): void
@@ -55,18 +55,40 @@ export function claude(home: string, c: Counter) {
   }
   for (const path of children) transcript(path, true)
 
+  // Nested progress events can mirror an entire subagent response. Route
+  // both copies through the same message key without replaying tools or text.
+  function recordUsage(r: Row, sdk: boolean) {
+    const m = r.message, u = m?.usage, t = timeOf(r.timestamp)
+    if (!u || r.type !== 'assistant' || m.role !== 'assistant' || !c.within(t) || automatic(r)) return
+    const key = id(m.id) || id(r.requestId) || id(r.uuid)
+    const short = u.cache_creation?.ephemeral_5m_input_tokens
+    const long = u.cache_creation?.ephemeral_1h_input_tokens
+    let cacheWrite = u.cache_creation_input_tokens ?? 0
+    // A zero total can be a placeholder when both cache durations are recorded.
+    if (cacheWrite === 0 && short != null && long != null) {
+      if (![short, long].every(n => Number.isSafeInteger(n) && n >= 0)) { c.warn(); return }
+      cacheWrite = short + long
+    }
+    if (key) c.tokens(key, {
+      input: u.input_tokens, output: u.output_tokens, cacheRead: u.cache_read_input_tokens ?? 0, cacheWrite
+    }, t, sdk)
+  }
+
   function transcript(path: string, childFile: boolean) {
     let opened = NaN, sdk = false
     const fallback = basename(path, '.jsonl')
-    if (childFile && sessions.get(basename(dirname(dirname(path)))) === 'sdk') return
+    const sdkParent = childFile && sessions.get(basename(dirname(dirname(path)))) === 'sdk'
     lines(path, c.warn, r => {
       // Desktop can use the SDK internally. The launcher identifies standalone SDK runs.
       if (r.entrypoint) sdk = /^sdk(?:-|$)/.test(id(r.entrypoint))
+      if (r.type === 'progress' && r.data?.message) recordUsage(r.data.message, sdk || sdkParent)
       if (!r.message) return
       const t = timeOf(r.timestamp), m = r.message
       const chat = id(r.sessionId) || fallback
       const child = childFile || r.isSidechain || r.agentId
-      if (child && (sdk || sessions.get(chat) === 'sdk')) return
+      const sdkChild = !!child && (sdk || sdkParent || sessions.get(chat) === 'sdk')
+      if (r.type === 'assistant') recordUsage(r, sdk || sdkChild)
+      if (sdkChild) return
       if (sdk && !sessions.has(chat)) sessions.set(chat, 'sdk')
       // A direct slash command can produce only a launch marker. A tool call
       // produces the same marker with its original ID, so both share a key.
@@ -88,11 +110,6 @@ export function claude(home: string, c: Counter) {
       }
       if (sdk || r.type !== 'assistant' || m.role !== 'assistant') return
       const key = id(m.id) || id(r.requestId) || id(r.uuid)
-      const u = m.usage
-      if (key && u) c.tokens(key, {
-        input: u.input_tokens, output: u.output_tokens,
-        cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0
-      })
       tools(c, body)
       if (c.words && key && !child && m.stop_reason !== 'tool_use' && !blocks(body).some(b => b.type === 'tool_use')) {
         c.reply(key, textOf(body), id(r.uuid) || key)
@@ -166,7 +183,7 @@ export async function codex(home: string, c: Counter) {
             if (last == null) c.warn()
           }
           baseline ??= 0
-          if (value > baseline) c.tokens(chat, value - baseline)
+          if (value > baseline) c.tokens(chat, value - baseline, t)
           return
         }
         if (!c.within(t)) return

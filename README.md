@@ -6,14 +6,14 @@
 
 ## Try it
 
-Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.3) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.3.zip), extract it and open a terminal in the project folder.
+Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.4) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.4.zip), extract it and open a terminal in the project folder.
 
 ```sh
 npm ci
 npm run demo
 ```
 
-The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. Use **View → Connections** to see which apps contributed prompts and which had missing or incomplete records. Click an app name to see monthly activity and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
+The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. Use **View → Connections** to see which apps contributed data and where records are missing. Click an app name for monthly prompts, its longest streak and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
 
 ## What stays on your computer
 
@@ -23,17 +23,20 @@ The desktop window can show custom skill names matched to folder names under `.c
 
 | Source | Local records checked under your home folder |
 | --- | --- |
-| Claude Code | `.claude/projects` and `.claude/history.jsonl` |
+| Claude Code | `.claude/projects`, `.claude/history.jsonl` and `.claude/stats-cache.json` |
 | Codex | `.codex/sessions` and `.codex/archived_sessions` (JSONL and Zstandard) |
 | Hermes | `.hermes/state.db` |
 | OpenClaw | `.openclaw/agents` |
 | Grok Bot | No verified personal history reader yet. Excluded from totals. |
 
-Claude Code can remove old transcripts while keeping [typed input history](https://code.claude.com/docs/en/claude-directory). AI Wrapped uses retained transcripts first, skipping standalone SDK runs and system notifications. For missing sessions, it counts each unique session and timestamp in local history once. These entries can include commands. They supply dates and prompt counts only. **Partial coverage** means some details are missing. Token totals include [cache reads and writes](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). Click **Claude Code** for the breakdown.
+**Claude Code** skips system notifications and standalone SDK inputs when counting prompts. For missing sessions, [typed history](https://code.claude.com/docs/en/claude-directory) supplies dates and prompts, including commands. Each session and timestamp pair counts once.
 
-Codex works without a second sign-in. AI Wrapped recognizes both legacy message events and completed desktop items. It skips automated runs and avoids counting the model’s copy of a prompt. Grok Bot shows [usage charts](https://docs.grok.com/grok-bot/settings-and-notifications), but no supported personal activity feed has been verified.
+- **Daily tokens** shows saved responses, the last seven days and the busiest recorded day. Tokens include SDK runs, subagents and [cache reads and writes](https://platform.claude.com/docs/en/build-with-claude/prompt-caching). Duplicate responses count once.
+- **Earlier days** uses Claude’s summary only when its model totals reconcile, all dates fall within this year and the summary ends before the first retained token day. Cache traffic without daily dates contributes only to the overall total.
 
-A recap covers the supported records you still have on this device. Synced browser chats, deleted history and activity on other machines can be absent. Tool and skill rankings cover recognized calls only. Report gaps with synthetic examples. Please keep transcripts, usernames and private file paths out of issues.
+**Codex** counts increases in cumulative token totals for main chats and shows how many days had increases. It skips automated runs and avoids counting the model’s copy of a prompt. Grok Bot shows [usage charts](https://docs.grok.com/grok-bot/settings-and-notifications), but no supported personal activity feed has been verified.
+
+**Partial coverage** flags missing or unreadable records. Apps can cover different dates. Synced browser chats, deleted history and activity on other machines can be absent. Tool and skill rankings cover recognized calls only. Report gaps with synthetic examples. Please keep transcripts, usernames and private file paths out of issues.
 
 ## How we count
 
