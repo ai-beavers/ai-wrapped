@@ -1,0 +1,137 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>AI Wrapped</title>
+  <link rel="stylesheet" href="style.css">
+  <script type="module" src="renderer.js"></script>
+</head>
+<body>
+  <div id="stage">
+    <aside aria-hidden="true">
+      <div><i class="monitor"></i>My<br>Computer</div>
+      <div><i class="folder"></i>My Chats</div>
+      <div><i class="chart"></i>AI Wrapped</div>
+      <div><i class="bin"></i>Recycle<br>Bin</div>
+    </aside>
+    <div class="window raised">
+      <header>
+        <i class="chart"></i><h1>AI Wrapped</h1>
+        <button id="minimize" aria-label="Minimize"></button>
+        <button id="zoom" aria-label="Zoom or restore"></button>
+        <button id="close" aria-label="Close"></button>
+      </header>
+      <nav aria-label="Application">
+        <details><summary><u>F</u>ile</summary><div class="raised">
+          <button data-action="generate">Generate my Wrapped</button>
+          <button data-action="save" disabled>Save As...</button>
+          <button data-action="close">Close</button>
+        </div></details>
+        <details><summary><u>V</u>iew</summary><div class="raised">
+          <button id="monthly" disabled>Monthly prompts</button>
+          <button id="connections" aria-haspopup="dialog">Connections...</button>
+          <button data-action="save" disabled>Preview image</button>
+        </div></details>
+        <details><summary><u>T</u>ools</summary><div class="raised">
+          <button data-action="words" disabled>Analyze words and AI phrases locally</button>
+          <button data-action="generate">Refresh stats only</button>
+        </div></details>
+        <details><summary><u>H</u>elp</summary><div class="raised">
+          <button id="help">How we count</button>
+        </div></details>
+      </nav>
+      <main>
+        <section class="banner inset">
+          <div class="landscape"><img src="hillside.png" alt=""></div>
+          <h2 id="heading">Your year with AI</h2>
+          <div class="number"><strong id="duration"></strong> <b id="unit"></b></div>
+          <div id="subtitle"></div>
+        </section>
+
+        <section id="intro">
+          <div class="intro-body">
+            <i class="monitor"></i>
+            <div>
+              <h2 id="welcome">Ready to count your year?</h2>
+              <p id="description">See your sessions, prompts, tokens and favorite tools from Claude Code, Codex, Hermes and OpenClaw.</p>
+              <p>AI Wrapped reads activity records on this computer. The files can contain conversations. Text analysis is optional and stays off until you choose it.</p>
+              <p><b>Nothing gets uploaded.</b> Only the image you choose to save is kept.</p>
+              <button id="generate" class="primary">Generate my Wrapped</button>
+            </div>
+          </div>
+        </section>
+
+        <section id="report" hidden>
+          <div class="metrics">
+            <div><i class="clock"></i><span>Sessions</span><strong id="sessions"></strong></div>
+            <div><i class="folder"></i><span>New chats</span><strong id="chats"></strong></div>
+            <div><i class="cal"></i><span>Active days</span><strong id="activeDays"></strong></div>
+            <div><i class="chat"></i><span>Prompts</span><strong id="prompts"></strong></div>
+          </div>
+          <div class="grid">
+            <section id="apps">
+              <div class="label"><h2>AI usage by app</h2><span id="average"></span></div>
+              <div class="inset">
+                <table aria-label="Prompt counts and token counts with each app’s share of each total">
+                  <thead><tr><th>Application</th><th title="Count and share of all prompts">Prompts</th><th title="Count and share of recorded tokens"><span>Recorded </span>tokens</th></tr></thead>
+                  <tbody></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="group">
+              <div class="label"><h2>Skills used</h2><button id="all-skills" aria-label="View all recorded skills" aria-haspopup="dialog">...</button></div>
+              <dl id="skills"></dl>
+            </section>
+            <section class="group"><h2>Tool calls</h2><dl id="tools"></dl></section>
+            <section class="group agents">
+              <div class="label"><h2>Agent runs</h2><button id="timing" aria-label="View subagent timing coverage" aria-haspopup="dialog">...</button></div>
+              <dl id="runs"></dl>
+            </section>
+            <section id="language" class="inset">
+              <div id="word-intro">
+                <div><b>You vs. AI</b><span>Compare word counts in saved chats and spot AI clichés like “Great question!”</span></div>
+                <button id="words">Analyze locally</button>
+              </div>
+              <div id="totals" hidden>
+                <div>Your words<strong id="human"></strong></div>
+                <div>AI words<strong id="ai"></strong></div>
+                <div><b>Top AI cliché</b><span id="phrase"></span><strong id="replies"></strong></div>
+              </div>
+            </section>
+          </div>
+        </section>
+
+        <div id="actions" class="actions" hidden>
+          <div class="tip"><i class="bulb"></i><div><b>Tip of the Day</b><span>Go and touch grass</span></div></div>
+          <button id="save" class="primary" disabled><i class="disk"></i>Save As...</button>
+        </div>
+      </main>
+      <footer>
+        <span id="status" role="status">Ready</span>
+        <button data-action="connections" id="sources" aria-haspopup="dialog" title="View Connections">Connections</button>
+        <span id="source-count"></span>
+        <span id="ratio">Local processing</span>
+        <span id="period"></span>
+      </footer>
+    </div>
+    <div class="taskbar" aria-hidden="true">
+      <b class="raised"><i class="monitor"></i>Start</b>
+      <strong><i class="chart"></i><span id="title"></span></strong>
+      <span><i class="speaker"></i>4:26 PM</span>
+    </div>
+  </div>
+  <dialog class="raised" aria-labelledby="info-title">
+    <h2 id="info-title"></h2>
+    <div id="info"></div>
+    <form method="dialog">
+      <button type="button" id="rescan" hidden>Scan stats only</button>
+      <button class="primary" autofocus>OK</button>
+    </form>
+  </dialog>
+  <div id="preview" hidden>
+    <button id="cancel">Cancel</button>
+    <button id="confirm" class="primary">Save image...</button>
+  </div>
+</body>
+</html>

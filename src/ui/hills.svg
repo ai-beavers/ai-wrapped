@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="736" height="460" viewBox="0 0 736 460">
+  <defs>
+    <linearGradient id="sky" x2="0" y2="1">
+      <stop stop-color="#1048ad"/><stop offset=".32" stop-color="#4295ff"/><stop offset=".64" stop-color="#eefbff"/>
+    </linearGradient>
+    <radialGradient id="meadow" cx=".28" cy=".22" r=".79">
+      <stop stop-color="#d5ef50"/><stop offset=".42" stop-color="#91c31c"/><stop offset=".77" stop-color="#5a9615"/><stop offset="1" stop-color="#366606"/>
+    </radialGradient>
+    <linearGradient id="cloud" x2=".2" y2="1">
+      <stop stop-color="white"/><stop offset=".7" stop-color="#fff"/><stop offset="1" stop-color="#d8edff" stop-opacity=".5"/>
+    </linearGradient>
+    <path id="puff" fill="url(#cloud)" d="M1 65Q30 54 48 53Q59 30 88 37C92 10 136 -2 152 21Q175 15 189 42Q200 37 215 52Q247 54 280 66Q182 82 1 65"/>
+    <filter id="grain"><feTurbulence type="fractalNoise" baseFrequency=".7" numOctaves="3"/></filter>
+  </defs>
+  <rect width="736" height="460" fill="url(#sky)"/>
+  <use href="#puff" transform="translate(40 79) scale(.8 .55)" opacity=".8"/>
+  <use href="#puff" transform="translate(475 23) scale(1.2 1.1)"/>
+  <use href="#puff" transform="translate(267 145) scale(.64 .53)" opacity=".85"/>
+  <use href="#puff" transform="translate(440 143)"/>
+  <use href="#puff" transform="translate(574 196) scale(.89 .65)"/>
+  <path fill="#6882b0" d="M499 307L655 269L680 273L705 267L736 274V360H499Z"/>
+  <path fill="url(#meadow)" d="M0 257C256 215 497 270 736 294V460H0Z"/>
+  <path fill="#326100" opacity=".35" d="M0 376Q513 380 736 333V460H0Z"/>
+  <rect width="736" height="460" filter="url(#grain)" opacity=".16"/>
+</svg>

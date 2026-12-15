@@ -1,0 +1,13 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 48 48">
+  <g fill="#d97757" transform="translate(24 24) rotate(8)">
+    <circle r="9.5"/>
+    <g id="quarter">
+      <path id="ray" d="M-1.8-8 -2.7-21.5Q-2.8-23.4-1-23.4H1Q2.8-23.4 2.7-21.5L1.8-8Z"/>
+      <use href="#ray" transform="rotate(30)"/>
+      <use href="#ray" transform="rotate(60)"/>
+    </g>
+    <use href="#quarter" transform="rotate(90)"/>
+    <use href="#quarter" transform="rotate(180)"/>
+    <use href="#quarter" transform="rotate(270)"/>
+  </g>
+</svg>

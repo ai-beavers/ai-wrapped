@@ -1,0 +1,291 @@
+/* Classic beveled controls */
+* { box-sizing: border-box }
+[hidden] { display: none !important }
+:root { --gray:#c0c0c0; --blue:#000080; --dark:#808080; --pale:#dfdfdf; --raised: inset 2px 2px #fff, inset -2px -2px #000, inset 4px 4px var(--pale), inset -4px -4px var(--dark); --sunken: inset 2px 2px var(--dark), inset -2px -2px #fff }
+body, h1, h2, p, dl, dd { margin: 0 }
+body { background:var(--gray); color:black; font: 17px Tahoma,Arial,sans-serif; overflow:hidden; user-select:none }
+button, .raised { border:0; color:black; background:var(--gray); box-shadow:var(--raised) }
+button { font:inherit; min-height:32px; padding:6px 15px }
+button:enabled:hover { background-color:#d0d0d0 }
+button:enabled:active { box-shadow: var(--sunken) }
+button:disabled { color:#666; text-shadow:1px 1px white }
+button:focus-visible, summary:focus-visible, .primary { outline:1px dotted currentColor; outline-offset:-7px }
+.primary { border:2px solid black; font-size:18px; padding:10px 24px }
+.primary:focus-visible { outline:2px dotted navy }
+.inset { box-shadow:var(--sunken),inset 4px 4px #000,inset -4px -4px var(--pale); background:#fff; padding:4px }
+h2 { font-size:20px; letter-spacing:-.4px }
+i { --size:32px; display:inline-block; flex:none; width:var(--size); height:var(--size); vertical-align:middle; background:url(icons.png) center calc(-1 * var(--n,0) * var(--size)) / 100% auto no-repeat; image-rendering:pixelated }
+.clock { --n:1 }
+.folder { --n:2 }
+.cal { --n:3 }
+.chat { --n:4 }
+.bulb { --n:5 }
+.disk { --n:6 }
+.claude { background:url(claude.svg) center/contain no-repeat; image-rendering:auto }
+.codex { --n:8 }
+.hermes { --n:9 }
+.claw { --n:10 }
+.monitor { --n:11 }
+.bin { --n:12 }
+.speaker { --n:13 }
+
+/* Window and menus */
+aside, .taskbar { display:none }
+.window { padding:6px; height:100vh; display:flex; flex-direction:column }
+header, dialog h2 { background:linear-gradient(to right, var(--blue), #1084d0); color:white; font-size:22px; display:flex; align-items:center; padding:5px 5px 5px 6px }
+header { -webkit-app-region:drag }
+header i { --size:29px }
+h1 { font-size:inherit; flex:1; padding-left:11px }
+header button { -webkit-app-region:no-drag; min-height:0; height:29px; width:31px; padding:0; position:relative }
+header button::before, #close::after { position:absolute; content:""; display:block; top:6px; left:7px; width:16px; height:15px; box-sizing:border-box }
+#minimize::before { border-bottom:3px solid black; width:14px }
+#zoom::before { border:2px solid black; border-top-width:4px }
+#close { margin-left:6px }
+#close::before, #close::after { background:black; width:19px; height:4px; top:12px; left:6px; transform:rotate(45deg) }
+#close::after { transform:rotate(-45deg) }
+nav, .metrics { display:flex; border-bottom:2px solid var(--dark); box-shadow:0 2px white }
+nav { margin:0 2px 11px; height:33px; flex:none; gap:4px; font-family:'Microsoft Sans Serif',Arial,sans-serif }
+details { position:relative; z-index:2 }
+summary { list-style:none; padding:5px 12px }
+summary:hover, details[open] summary, details button:enabled:hover { background:navy; color:white }
+details div { position:absolute; padding:5px; width:max-content }
+details button { display:block; width:100%; text-align:left; box-shadow:none; padding:6px 24px }
+main { overflow:auto; padding:0 11px; flex:1; display:flex; flex-direction:column }
+main > * { flex:none }
+footer { margin:11px 2px 1px; display:grid; grid-template-columns:24fr 18fr 28fr 31fr; gap:2px; font-size:15px; position:relative }
+footer span, #sources { min-height:25px; padding:3px 10px; text-align:left; box-shadow:var(--sunken); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+body:not(.portrait) #source-count, .portrait #sources { display:none }
+#sources { color:navy; text-decoration:underline }
+footer::after { content:""; position:absolute; right:3px; bottom:3px; width:18px; height:18px; background:repeating-linear-gradient(-45deg,#fff 0 1px,gray 1px 3px,transparent 3px 5px); clip-path:polygon(100% 0,100% 100%,0 100%) }
+
+/* Intro, time and activity */
+.banner { position:relative; isolation:isolate; height:154px; padding:14px 20px; background:white }
+.landscape { position:absolute; inset:4px 4px 4px 47.15%; z-index:-1 }
+.landscape img { width:100%; height:100%; object-fit:cover; object-position:50% 55% }
+.landscape::before { content:""; position:absolute; inset:0 auto 0 0; width:120px; background:url(dither.png) repeat-y; image-rendering:pixelated }
+.banner h2 { font-size:21px }
+.number { color:var(--blue); font-size:35px; letter-spacing:-1px; line-height:1; margin:-10px 0 1px -6px }
+.number strong { font-size:88px }
+.number strong.long { font-size:72px; line-height:88px }
+#subtitle { font-size:17px }
+#subtitle b { color:var(--blue) }
+#subtitle span { margin-left:3px }
+#intro { display:grid; align-items:center; flex:1 0 auto; padding:32px 0 }
+.intro-body { display:flex; align-items:flex-start; margin:auto; width:min(685px,94%); gap:28px; line-height:1.45 }
+.intro-body i { --size:80px }
+.intro-body h2 { font-size:24px }
+p { margin:14px 0 }
+#generate { margin-top:10px; font-weight:bold }
+.metrics { height:87px; align-items:center; margin-bottom:11px }
+.metrics > div { flex:1; min-width:0; display:grid; grid-template-columns:auto 1fr; align-items:center; column-gap:clamp(10px,1.9vw,18px); padding-left:clamp(12px,3.35vw,32px); height:54px }
+.metrics > div + div { border-left:2px solid gray; box-shadow:inset 2px 0 white }
+.metrics i { --size:40px; grid-row:1 / 3 }
+.metrics strong { grid-area:1 / 2; font-size:31px; letter-spacing:-1px; line-height:1; margin-top:-6px }
+.metrics span { grid-area:2 / 2; margin-top:4px }
+.grid { display:grid; grid-template-columns:minmax(0,2.77fr) repeat(2,minmax(0,1fr)); gap:13px 15px; grid-template-areas:'apps skills tools' 'language agents agents'; grid-template-rows:190px 85px }
+#apps { grid-area:apps }
+#apps, .group { display:flex; flex-direction:column; gap:7px; min-width:0 }
+.label { display:flex; justify-content:space-between; align-items:baseline }
+.group .label { align-items:center }
+.group .label button { font:bold 17px/1 Arial; min-height:0; height:22px; width:27px; padding:0 0 7px }
+#average { font-size:16px }
+#apps .inset { flex:1 }
+table { border-collapse:collapse; text-align:left; width:100%; table-layout:fixed; font-size:16px; white-space:nowrap }
+th, td { padding:0 10px; overflow:hidden; text-overflow:ellipsis }
+th { font-weight:normal; font-size:15px; height:27px; background:var(--gray); box-shadow:inset 1px 1px white,inset -1px -1px black,inset 2px 2px var(--pale),inset -2px -2px gray }
+th:first-child { width:32% }
+th:not(:first-child) { text-align:center }
+.stat { display:grid; grid-template-columns:58px 1fr 40px; align-items:center; gap:5px; font-variant-numeric:tabular-nums }
+.stat span:last-child { font-size:15px; font-weight:normal }
+.stat .bar { width:100%; mask:repeating-linear-gradient(to right,#000 0 8%,transparent 8% 10%) }
+td { height:30px }
+td i { --size:24px; margin-right:10px }
+td button { display:block; font:inherit; width:100%; min-height:0; padding:0; text-align:left; background:none; box-shadow:none; overflow:hidden; text-overflow:ellipsis }
+td button:focus-visible { outline-offset:0 }
+td button:enabled:hover { background:#eee; text-decoration:underline }
+#info:has(.chart-switch) { line-height:1.24 }
+#info:has(.chart-switch) > p { margin:7px 0 }
+.coverage { margin:5px 0; font-size:15px }
+.chart-switch { display:flex; margin:9px 0 }
+dialog .chart-switch button { flex:1; min-width:0; padding-inline:4px; font-size:16px }
+.chart-switch button[aria-pressed=true] { box-shadow:var(--sunken); background:var(--pale); color:navy; font-weight:bold }
+.daily { max-height:172px; overflow:auto; padding:7px 10px; margin-top:10px }
+.daily .month { grid-template-columns:68px 1fr 138px; font-variant-numeric:tabular-nums }
+.usage { display:grid; grid-template-columns:1fr auto; margin:10px 0 12px; font-size:16px }
+.usage dt, .usage dd { padding:1px 9px }
+.usage dd { text-align:right; font-variant-numeric:tabular-nums }
+.usage :nth-last-child(-n+2) { border-top:1px solid var(--gray); padding-block:4px; font-weight:bold; color:var(--blue) }
+.month { display:grid; grid-template-columns:42px 1fr 85px; align-items:center }
+.month .bar { width:100% }
+.month b { text-align:right }
+td:not(:first-child) { text-align:right; padding-inline:7px }
+tbody tr:first-child { font-weight:bold }
+.bar { height:14px; margin:2px 0; background:linear-gradient(to right, var(--blue) var(--share), #e3e3e3 var(--share)); mask:repeating-linear-gradient(to right,#000 0 4%,transparent 4% 5%) }
+.group dl { flex:1; min-height:0; padding:4px 11px; border:1px solid gray; box-shadow:inset 1px 1px #fff,1px 1px #fff; margin:0 1px 1px 0;
+  display:grid; grid-template-rows:repeat(3,1fr); grid-template-columns:minmax(0,1fr); align-items:center }
+.group dl div { display:flex; min-width:0; gap:6px; justify-content:space-between }
+.group dt { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.group dd { flex:none; font-weight:bold; font-size:18px }
+.agents { grid-area:agents }
+.agents dl { display:flex; padding:0; text-align:center }
+.agents dl div { flex-direction:column-reverse; flex:1; gap:2px; font-size:15px }
+.agents dd { color:var(--blue); font-size:24px; line-height:1; letter-spacing:-.6px }
+#language { grid-area:language; display:grid; align-items:center }
+#word-intro { display:flex; align-items:center; gap:14px; padding:0 12px }
+#word-intro span { display:block; font-size:15px; line-height:1.25; margin-top:3px }
+#words { padding:10px 16px; flex:none }
+.skill-list div { display:flex; justify-content:space-between; gap:12px; padding:3px 9px }
+.skill-list dt { overflow-wrap:anywhere }
+.skill-list dd { font-weight:bold }
+#totals { display:grid; grid-template-columns:27% 31.5% 41.5%; align-items:center; font-size:16px }
+#totals div { padding:0 12px; display:grid; gap:4px }
+#totals div + div { border-left:1px solid var(--gray); padding-left:14px }
+#totals strong { color:var(--blue); font-size:26px; letter-spacing:-.75px; white-space:nowrap }
+#totals div:last-child { font-size:15px; gap:3px }
+#totals #replies { font-size:16px; letter-spacing:0 }
+
+/* Bottom row and dialogs */
+.actions, .tip, #save { display:flex; align-items:center; gap:14px }
+.actions { margin-top:auto; padding-top:13px; gap:18px }
+.tip { background:#ffffdf; box-shadow:var(--sunken); flex:1; height:55px; padding:0 13px }
+.tip i { --size:40px }
+.tip b { margin-right:22px }
+#save { width:190px; height:49px; justify-content:center; gap:13px }
+#save i { --size:28px }
+dialog { width:min(510px,90vw); padding:6px }
+dialog[open] { display:flex; flex-direction:column }
+dialog::backdrop { background:#0003 }
+dialog #info { overflow:auto; padding:3px 18px 12px; line-height:1.4 }
+dialog form { padding:0 18px 14px; display:flex; flex-wrap:wrap; gap:8px; justify-content:flex-end }
+.connections { margin:12px 0 }
+.connections p { margin:0; padding:9px 8px; display:flex; align-items:center; gap:8px; font-size:16px; text-align:right }
+.connections i { --size:24px }
+.connections b { margin-right:auto; white-space:nowrap }
+.connections p + p { border-top:1px solid var(--pale) }
+@media (max-width:510px) {
+  .usage, dialog .chart-switch button, .daily { font-size:14px }
+  .daily .month { grid-template-columns:55px 1fr 112px }
+  .usage dt, .usage dd { padding-inline:5px }
+  .connections p { flex-wrap:wrap; gap:1px 8px; font-size:14px; padding:3px 8px }
+  .connections b { min-width:calc(100% - 32px); text-align:left }
+  dialog button { padding:8px }
+}
+dialog h2 { font-size:19px }
+dialog button { min-width:100px }
+#preview { position:fixed; inset:auto 0 0; background:var(--gray); padding:10px; display:flex; justify-content:center; gap:10px }
+.previewing { background:#303030 }
+.portrait.previewing #stage { position:absolute; top:6px; left:50%; margin-left:-512px; transform-origin:top }
+
+/* 4:5 image uses the same content and controls */
+.portrait #stage { width:1024px; height:1280px; background:teal; position:relative; padding:27px 26px 81px 120px }
+.portrait .window { height:1172px }
+.portrait nav { height:41px; font-size:20px; gap:8px; margin-bottom:16px }
+.portrait summary { padding:8px 17px }
+.portrait main { padding:0 15px; overflow:visible }
+.portrait .banner { height:221px; padding:16px 28px }
+.portrait .landscape { left:49.3% }
+.portrait .landscape::before { background-size:104px 8px; width:104px }
+.portrait .banner h2 { font-size:24px }
+.portrait .number { margin:-1px 0 5px -9px; font-size:49px }
+.portrait .number strong { font-size:124px }
+.portrait .number strong.long { font-size:88px; line-height:124px }
+.portrait #subtitle { font-size:19px }
+.portrait .metrics { height:115px; margin-bottom:15px }
+.portrait .metrics > div { height:78px; display:block; padding:0; text-align:center; font-size:19px }
+.portrait .metrics i { --size:28px; margin-right:8px }
+.portrait .metrics strong { display:block; font-size:44px; margin-top:4px }
+.portrait .grid { grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:263px 163px 117px; gap:20px 14px; grid-template-areas:'apps apps apps' 'skills tools agents' 'language language language' }
+.portrait #apps { gap:13px }
+.portrait #apps h2 { font-size:25px }
+.portrait #average { font-size:19px }
+.portrait th { font-size:18px; height:36px; padding:0 13px }
+.portrait th:first-child { width:28% }
+.portrait .stat { grid-template-columns:84px 1fr 56px; gap:9px }
+.portrait td { font-size:21px; height:43px; padding:0 18px 0 13px }
+.portrait td i { --size:32px; margin-right:7px }
+.portrait .stat span:last-child { font-size:19px }
+.portrait .stat .bar { height:19px; mask:repeating-linear-gradient(to right,black 0 3%,transparent 3% 4%) }
+.portrait .group dl { font-size:19px; padding:6px 17px }
+.portrait .group dd { font-size:20px; line-height:normal; color:black }
+.portrait .agents dl { display:grid; text-align:left }
+.portrait .agents dl div { font-size:inherit; flex-direction:row }
+.portrait #totals { grid-template-columns:27.5% 30% 42.5%; font-size:19px }
+.portrait #totals div { padding:0 17px; gap:8px }
+.portrait #totals strong { font-size:40px }
+.portrait #totals div:last-child { font-size:20px; gap:5px }
+.portrait #totals #replies { font-size:20px }
+.portrait .group button { display:none }
+.portrait #language:has(#totals[hidden]) { display:none }
+.portrait .grid:has(#totals[hidden]) { grid-template-rows:309px 234px 0; row-gap:20px }
+.portrait .grid:has(#totals[hidden]) td { height:54px }
+.portrait .actions { padding-top:16px; gap:21px }
+.portrait .tip { height:67px; font-size:19px }
+.portrait .tip b { display:block; font-size:18px; margin-bottom:4px }
+.portrait .tip i { --size:48px }
+.portrait #save { width:208px; height:55px; font-size:21px; position:relative }
+.portrait #save i { --size:32px }
+.portrait #save::after { content:""; position:absolute; z-index:1; background:url(icons.png) center -672px/100% auto; image-rendering:pixelated; height:48px; width:48px; bottom:-29px; right:-2px }
+.portrait footer { margin-top:13px; font-size:17px }
+.portrait footer > span { min-height:32px; padding:5px 10px }
+.portrait aside { position:absolute; display:flex; flex-direction:column; left:0; top:37px; bottom:92px; width:120px; text-align:center; color:white; text-shadow:1px 1px #004040; gap:38px }
+aside i { --size:64px; display:block; margin:0 auto 6px }
+aside div:last-child { margin-top:auto }
+.portrait .taskbar { position:absolute; inset:auto 0 0; height:54px; padding:6px; display:flex; gap:25px; font-size:22px; background:var(--gray); border-top:2px solid white }
+.taskbar > * { display:flex; align-items:center; gap:10px; padding:0 13px }
+.taskbar strong, .taskbar > span { box-shadow:var(--sunken); font-size:19px }
+.taskbar strong { width:302px; background-color:#e1e1e1 }
+.taskbar > span { margin-left:auto; width:173px; justify-content:space-between }
+
+@media (max-width:920px) {
+  body:not(.portrait) .grid { grid-template-columns:1fr 1fr; grid-template-rows:auto 172px 85px 85px; grid-template-areas:'apps apps' 'skills tools' 'agents agents' 'language language' }
+  body:not(.portrait) .metrics > div { padding-left:10px; gap:6px }
+  body:not(.portrait) .metrics i { --size:32px }
+  body:not(.portrait) footer { font-size:13px }
+}
+@media (max-width:740px) {
+  body:not(.portrait) #subtitle span, body:not(.portrait) #ratio, body:not(.portrait) .metrics i { display:none }
+  body:not(.portrait) footer { grid-template-columns:1fr 1fr 1.4fr }
+  body:not(.portrait) .metrics > div { display:flex; flex-direction:column-reverse; padding:0; gap:0 }
+  body:not(.portrait) .number strong { font-size:64px }
+  body:not(.portrait) .number { margin-top:10px; font-size:25px }
+  body:not(.portrait) .landscape { left:53% }
+  body:not(.portrait) .tip b { display:block }
+}
+@media (max-width:620px) {
+  body:not(.portrait) {
+    font-size:15px;
+    & header { font-size:17px }
+    & header i { --size:20px }
+    & .banner { height:136px; padding:13px }
+    & .landscape { left:52%; mask:linear-gradient(to right,transparent,#000) }
+    & .landscape::before { display:none }
+    & .banner h2, & .grid h2 { font-size:18px }
+    & .number { margin:5px 0 6px -2px; font-size:18px }
+    & .number strong { font-size:44px; line-height:48px }
+    & #subtitle { font-size:14px; max-width:50% }
+    & .intro-body i, & td .bar, & td i, & th::after { display:none }
+    & .intro-body h2 { font-size:20px }
+    & .metrics { display:grid; grid-template-columns:repeat(2,1fr); height:140px }
+    & .metrics > div:nth-child(odd) { border:0; box-shadow:none }
+    & .metrics strong { font-size:25px }
+    & #apps .label { display:block }
+    & #average { font-size:14px }
+    & .grid { grid-template-columns:100%; grid-template-areas:'apps' 'skills' 'tools' 'agents' 'language'; grid-template-rows:auto 136px 136px 86px auto }
+    & td, & th, & td:not(:first-child) { padding:0 5px; font-size:13px }
+    & th span { display:none }
+    & th:last-child { text-transform:capitalize }
+    & .stat { display:flex; justify-content:space-between; gap:2px }
+    & .stat span:last-child { font-size:12px }
+    & .agents dt { font-size:13px }
+    & #totals { grid-template-columns:1fr 1fr; padding:10px 0 }
+    & #totals div:last-child { grid-column:1/-1; margin-top:10px; border:none }
+    & #totals strong { font-size:21px }
+    & .actions { display:grid; gap:9px }
+    & #save { width:100% }
+    & #word-intro { display:grid; gap:8px; padding:10px }
+    & footer { grid-template-columns:1fr auto }
+    & #period, & footer::after { display:none }
+    & details:nth-child(3) div { right:-40px }
+    & details:last-child div { right:0 }
+  }
+}
