@@ -2,7 +2,7 @@
 * { box-sizing: border-box }
 [hidden] { display: none !important }
 :root { --gray:#c0c0c0; --blue:#000080; --dark:#808080; --pale:#dfdfdf; --raised: inset 2px 2px #fff, inset -2px -2px #000, inset 4px 4px var(--pale), inset -4px -4px var(--dark); --sunken: inset 2px 2px var(--dark), inset -2px -2px #fff }
-body, h1, h2, p, fieldset, dl, dd { margin: 0 }
+body, h1, h2, p, dl, dd { margin: 0 }
 body { background:var(--gray); color:black; font: 17px Tahoma,Arial,sans-serif; overflow:hidden; user-select:none }
 button, .raised { border:0; color:black; background:var(--gray); box-shadow:var(--raised) }
 button { font:inherit; min-height:32px; padding:6px 15px }
@@ -21,7 +21,7 @@ i { --size:32px; display:inline-block; flex:none; width:var(--size); height:var(
 .chat { --n:4 }
 .bulb { --n:5 }
 .disk { --n:6 }
-.claude { --n:7 }
+.claude { background:url(claude.svg) center/contain no-repeat; image-rendering:auto }
 .codex { --n:8 }
 .hermes { --n:9 }
 .claw { --n:10 }
@@ -81,8 +81,9 @@ p { margin:14px 0 }
 .metrics strong { grid-area:1 / 2; font-size:31px; letter-spacing:-1px; line-height:1; margin-top:-6px }
 .metrics span { grid-area:2 / 2; margin-top:4px }
 .grid { display:grid; grid-template-columns:minmax(0,2.77fr) repeat(2,minmax(0,1fr)); gap:13px 15px; grid-template-areas:'apps tools skills' 'language agents agents'; grid-template-rows:190px 85px }
-#apps { grid-area:apps; display:flex; flex-direction:column }
-.label { display:flex; justify-content:space-between; align-items:baseline; margin-bottom:7px }
+#apps { grid-area:apps }
+#apps, .group { display:flex; flex-direction:column; gap:7px; min-width:0 }
+.label { display:flex; justify-content:space-between; align-items:baseline }
 #average { font-size:16px }
 #apps .inset { flex:1 }
 table { border-collapse:collapse; text-align:left; width:100%; table-layout:fixed; font-size:16px; white-space:nowrap }
@@ -97,6 +98,11 @@ td i { --size:24px; margin-right:10px }
 td button { display:block; font:inherit; width:100%; min-height:0; padding:0; text-align:left; background:none; box-shadow:none; overflow:hidden; text-overflow:ellipsis }
 td button:focus-visible { outline-offset:0 }
 td button:enabled:hover { background:#eee; text-decoration:underline }
+.coverage { margin:-8px 0 10px; font-size:15px }
+.usage { display:grid; grid-template-columns:1fr auto; margin:10px 0 12px; font-size:16px }
+.usage dt, .usage dd { padding:1px 9px }
+.usage dd { text-align:right; font-variant-numeric:tabular-nums }
+.usage :nth-last-child(-n+2) { border-top:1px solid var(--gray); padding-block:4px; font-weight:bold; color:var(--blue) }
 .month { display:grid; grid-template-columns:42px 1fr 85px; align-items:center }
 .month .bar { width:100% }
 .month b { text-align:right }
@@ -104,19 +110,15 @@ td:not(:first-child) { text-align:right }
 td:nth-child(2) { font-size:15px; font-weight:400 }
 tbody tr:first-child { font-weight:bold }
 .bar { float:left; width:calc(100% - 44px); height:14px; margin:2px 0; background:linear-gradient(to right, var(--blue) var(--share), #e3e3e3 var(--share)); mask:repeating-linear-gradient(to right,#000 0 4%,transparent 4% 5%) }
-fieldset { padding:5px 15px; min-width:0; border:1px solid gray; box-shadow:inset 1px 1px #fff,1px 1px #fff; margin:0 1px 2px 0 }
-legend { font-weight:bold; padding:0 6px; margin-left:-6px }
-dl { height:100%; display:grid; grid-template-rows:repeat(3,1fr); grid-template-columns:minmax(0,1fr); align-items:center }
-dl div { display:flex; min-width:0; gap:6px; justify-content:space-between }
-dl dt { min-width:0 }
-dl dd { flex:none }
-dt { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
-dd { font-weight:bold; font-size:18px }
-.agents { grid-area:agents; padding:5px 0 }
-.agents legend { margin-left:10px }
-.agents dl { display:flex; text-align:center }
+.group dl { flex:1; min-height:0; padding:4px 11px; border:1px solid gray; box-shadow:inset 1px 1px #fff,1px 1px #fff; margin:0 1px 1px 0;
+  display:grid; grid-template-rows:repeat(3,1fr); grid-template-columns:minmax(0,1fr); align-items:center }
+.group dl div { display:flex; min-width:0; gap:6px; justify-content:space-between }
+.group dt { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.group dd { flex:none; font-weight:bold; font-size:18px }
+.agents { grid-area:agents }
+.agents dl { display:flex; padding:0; text-align:center }
 .agents dl div { flex-direction:column-reverse; flex:1; gap:2px; font-size:15px }
-.agents dd { color:var(--blue); font-size:24px; letter-spacing:-.6px }
+.agents dd { color:var(--blue); font-size:24px; line-height:1; letter-spacing:-.6px }
 #language { grid-area:language; display:grid; align-items:center }
 #words { justify-self:center; padding:9px 22px }
 #totals { display:grid; grid-template-columns:27% 31.5% 41.5%; align-items:center; font-size:16px }
@@ -146,6 +148,8 @@ dialog form { padding:0 18px 14px; display:flex; flex-wrap:wrap; gap:8px; justif
 .connections b { margin-right:auto; white-space:nowrap }
 .connections p + p { border-top:1px solid var(--pale) }
 @media (max-width:510px) {
+  .usage { font-size:14px }
+  .usage dt, .usage dd { padding-inline:5px }
   .connections p { flex-wrap:wrap; gap:1px 8px; font-size:14px; padding:3px 8px }
   .connections b { min-width:calc(100% - 32px); text-align:left }
   dialog button { padding:8px }
@@ -175,7 +179,7 @@ dialog button { min-width:100px }
 .portrait .metrics i { --size:28px; margin-right:8px }
 .portrait .metrics strong { display:block; font-size:44px; margin-top:4px }
 .portrait .grid { grid-template-columns:repeat(3,minmax(0,1fr)); grid-template-rows:263px 163px 117px; gap:20px 14px; grid-template-areas:'apps apps apps' 'tools skills agents' 'language language language' }
-.portrait .label { margin-bottom:13px }
+.portrait #apps { gap:13px }
 .portrait .label h2 { font-size:25px }
 .portrait #average { font-size:19px }
 .portrait th { font-size:18px; height:36px; padding:0 13px }
@@ -186,12 +190,10 @@ dialog button { min-width:100px }
 .portrait td i { --size:32px; margin-right:7px }
 .portrait td:nth-child(2) { font-size:19px }
 .portrait .bar { width:calc(100% - 60px); height:19px; mask:repeating-linear-gradient(to right,black 0 3%,transparent 3% 4%) }
-.portrait fieldset { font-size:19px; padding:6px 17px; margin-top:1px }
-.portrait legend, .portrait dd { font-size:20px }
-.portrait .agents legend { margin-left:-6px }
+.portrait .group dl { font-size:19px; padding:6px 17px }
+.portrait .group dd { font-size:20px; line-height:normal; color:black }
 .portrait .agents dl { display:grid; text-align:left }
 .portrait .agents dl div { font-size:inherit; flex-direction:row }
-.portrait .agents dd { font-size:20px; color:black }
 .portrait #totals { grid-template-columns:27.5% 30% 42.5%; font-size:19px }
 .portrait #totals div { padding:0 17px; gap:8px }
 .portrait #totals strong { font-size:40px }
@@ -242,11 +244,11 @@ aside div:last-child { margin-top:auto }
     & .banner { height:136px; padding:13px }
     & .landscape { left:52%; mask:linear-gradient(to right,transparent,#000) }
     & .landscape::before { display:none }
-    & .banner h2, & .label h2 { font-size:18px }
+    & .banner h2, & .grid h2 { font-size:18px }
     & .number { margin:5px 0 6px -2px; font-size:18px }
     & .number strong { font-size:44px; line-height:48px }
     & #subtitle { font-size:14px }
-    & .intro-body i, & .bar, & td i, & th::after { display:none }
+    & .intro-body i, & td .bar, & td i, & th::after { display:none }
     & .intro-body h2 { font-size:20px }
     & .metrics { display:grid; grid-template-columns:repeat(2,1fr); height:140px }
     & .metrics > div:nth-child(odd) { border:0; box-shadow:none }

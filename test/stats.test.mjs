@@ -77,8 +77,65 @@ test('Claude split messages, skills and word opt-in only expose allowlisted aggr
   assert.deepEqual(r.tools, [{name:'Skill',count:2}])
   assert.deepEqual(r.skills, [{name:'/build',count:1}])
   assert.equal(r.apps[0].tokens,41)
-  assert.deepEqual(r.apps[0].usage, { input:10, output:6, cache:25 })
+  assert.deepEqual(r.apps[0].usage, { input:10, output:6, cacheRead:20, cacheWrite:5 })
   assert.ok(!JSON.stringify(r).includes(secret))
+})
+
+test('Claude recovers missing sessions from dated history without replaying retained chats or reading history prose', async t => {
+  const { write, run } = fixture(t)
+  const entry = (sessionId, timestamp) => ({sessionId, timestamp, display:secret})
+  const first = entry('old', Date.parse(time()))
+  const feb = +new Date(2026,1,1,12)
+  write(claude,[prompt(0,{timestamp:new Date(feb).toISOString()})])
+  write('.claude/history.jsonl', [first, first, entry('old', Date.parse(time(3))),
+    entry('thread', feb - 500), entry('previous', +new Date(2025,11,30)),
+    entry('future', +now+1), entry('',feb)])
+  const r = await run(true)
+  assert.deepEqual([r.prompts,r.sessions,r.chats,r.minutes,r.activeDays], [3,2,2,3,2])
+  assert.deepEqual(r.apps[0].monthly, [2,1,...Array(10).fill(0)])
+  assert.equal(r.apps[0].historyPrompts, 2)
+  assert.equal(r.apps[0].tokens, null)
+  assert.deepEqual(r.partial, ['Claude Code'])
+  assert.equal(r.words.human, 1)
+  assert.ok(!JSON.stringify(r).includes(secret))
+})
+
+test('Claude drops system notifications and SDK runs while keeping Desktop human prompts', async t => {
+  const { write, run } = fixture(t)
+  const sdk = prompt(1,{sessionId:'bot',entrypoint:'sdk-cli',turnOrigin:'sdk'})
+  write(claude,[prompt(0,{entrypoint:'claude-desktop',promptSource:'sdk',origin:{kind:'human'}}),
+    prompt(4,{promptSource:'system'}),prompt(5,{origin:{kind:'task-notification'}}),
+    prompt(6,{turnOrigin:'task_notification'}),prompt(7,{turnOrigin:'host_synthetic'})])
+  write('.claude/projects/example/bot.jsonl',[sdk,sdk,{
+    type:'assistant', sessionId:'bot',timestamp:time(45),
+    message:{id:'bot-message',role:'assistant',usage:{input_tokens:99,output_tokens:55},
+      content:[{type:'tool_use',id:'shell',name:'Bash'}]}
+  }])
+  write('.claude/projects/example/bot/subagents/agent-1.jsonl',[
+    prompt(2,{sessionId:'bot',isSidechain:true}),
+    {type:'assistant', sessionId:'bot',timestamp:time(3),
+      message:{id:'child',role:'assistant',usage:{input_tokens:100,output_tokens:5},
+        content:[{type:'tool_use',id:'shell-2',name:'Bash'}]}}
+  ])
+  write('.claude/history.jsonl',[{sessionId:'bot',timestamp:Date.parse(time(1))}])
+  const r = await run(true)
+  assert.deepEqual([r.prompts,r.chats,r.minutes,r.subagents,r.words.human], [1,1,0,0,1])
+  assert.deepEqual(r.tools, [])
+  assert.equal(r.apps[0].tokens, null)
+  assert.equal(r.apps[0].sdkPrompts, 1)
+})
+
+test('Claude recovers inputs alongside assistant-only fragments without reopening chats from last year', async t => {
+  const { write, run } = fixture(t)
+  write(claude, [{type:'assistant',sessionId:'thread',timestamp:time(1),
+    message:{id:'a',role:'assistant',usage:{input_tokens:4,output_tokens:8}}}])
+  write('.claude/history.jsonl', [
+    {sessionId:'thread',timestamp:Date.parse(time())},
+    {sessionId:'prior',timestamp:Date.parse(time(2))},
+    {sessionId:'prior',timestamp:+new Date(2025,11,30)}
+  ])
+  const r = await run()
+  assert.deepEqual([r.prompts,r.chats,r.apps[0]?.tokens], [2,1,12])
 })
 
 test('Codex usage uses only positive deltas this year, conversations can resume from last year', async t => {

@@ -12,7 +12,7 @@ const contentPolicy = "default-src 'none'; script-src 'self'; style-src 'self'; 
 const assets = new Map([
   ['index.html', 'text/html; charset=utf-8'], ['renderer.js', 'text/javascript'],
   ['style.css', 'text/css'], ['icons.png', 'image/png'], ['dither.png', 'image/png'],
-  ['hills.svg', 'image/svg+xml'], ['hillside.png', 'image/png']
+  ['hills.svg', 'image/svg+xml'], ['hillside.png', 'image/png'], ['claude.svg', 'image/svg+xml']
 ])
 
 function registerUI() {

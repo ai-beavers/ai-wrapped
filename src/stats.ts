@@ -1,11 +1,14 @@
 import { claude, codex, hermes, openClaw } from './readers.js'
 
 type Ranking = { name: string; count: number }[]
-export type Usage = { input: number; output: number; cache: number }
+export type Usage = { input: number; output: number; cacheRead: number; cacheWrite: number }
 export type Report = {
   year: number; through: string; sessions: number; chats: number; activeDays: number
   prompts: number; minutes: number
-  apps: { name: string; prompts: number; tokens: number | null; monthly?: number[]; usage?: Usage }[]
+  apps: {
+    name: string; prompts: number; tokens: number | null; monthly?: number[]; usage?: Usage
+    historyPrompts?: number; sdkPrompts?: number
+  }[]
   tools: Ranking; skills: Ranking; subagents: number; orchestrators: number; peak: number | null
   words?: { human: number; ai: number; phrases: Ranking }
   partial: string[]
@@ -48,7 +51,7 @@ export async function scan(home: string, words: boolean, now = new Date()): Prom
     const children = new Set<string>(), parents = new Set<string>(), created = new Set<string>()
     const usage = new Map<string, number | Usage>()
     const monthly: number[] = Array(12).fill(0)
-    const total = (u: number | Usage) => typeof u === 'number' ? u : u.input + u.output + u.cache
+    const total = (u: number | Usage) => typeof u === 'number' ? u : u.input + u.output + u.cacheRead + u.cacheWrite
     const within = (time: number) => time >= start && time <= +now
     const warn = () => partial.add(name)
     function countText(text: string, replyId?: string) {
@@ -66,8 +69,9 @@ export async function scan(home: string, words: boolean, now = new Date()): Prom
         }
       } else human += n
     }
+    let details: ReturnType<typeof claude> | void = undefined
     try {
-      await read(home, {
+      details = await read(home, {
         words, within, warn,
         prompt(id, time, chat, opened, text) {
           if (!within(time) || prompts.has(id)) return
@@ -103,17 +107,18 @@ export async function scan(home: string, words: boolean, now = new Date()): Prom
     } catch { warn() }
     if (prompts.size) {
       let tokens = 0, detailed = usage.size > 0
-      const sums = { input: 0, output: 0, cache: 0 }
+      const sums = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }
       for (const value of usage.values()) {
         tokens += total(value)
         if (typeof value === 'number') detailed = false
         else {
           sums.input += value.input
           sums.output += value.output
-          sums.cache += value.cache
+          sums.cacheRead += value.cacheRead
+          sums.cacheWrite += value.cacheWrite
         }
       }
-      apps.push({ name, prompts: prompts.size, tokens: usage.size ? tokens : null, monthly,
+      apps.push({ name, prompts: prompts.size, tokens: usage.size ? tokens : null, monthly, ...details,
         ...(detailed ? { usage: sums } : {}) })
     }
     chats += created.size

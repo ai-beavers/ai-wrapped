@@ -32,35 +32,88 @@ function tools(c: Counter, content: unknown) {
   }
 }
 
+function claudeInput(r: Row) {
+  if (r.type !== 'user' || r.message.role !== 'user' || r.toolUseResult || r.sourceToolAssistantUUID ||
+    r.isVisibleInTranscriptOnly || (r.origin?.type && r.origin.type !== 'user') ||
+    r.promptSource === 'system' || r.origin?.kind === 'task-notification' ||
+    r.turnOrigin === 'task_notification' || r.turnOrigin === 'host_synthetic') return false
+  if (typeof r.message.content === 'string') return true
+  const parts = blocks(r.message.content)
+  return parts.some(b => b.type === 'text') && !parts.some(b => b.type === 'tool_result')
+}
+
 export function claude(home: string, c: Counter) {
+  const sessions = new Map<string, 'sdk' | 'personal'>(), sdkPrompts = new Set<string>()
+  // A subagent file may omit the launcher. Resolve parents first.
+  const children: string[] = []
   for (const path of files(home, ['.claude','projects'], 3, c.warn)) {
-    let opened = NaN
-    const childFile = basename(dirname(path)) === 'subagents' || basename(path).startsWith('agent-')
+    if (basename(path).includes('.orphaned-')) continue
+    if (basename(dirname(path)) === 'subagents' || basename(path).startsWith('agent-')) children.push(path)
+    else transcript(path, false)
+  }
+  for (const path of children) transcript(path, true)
+
+  function transcript(path: string, childFile: boolean) {
+    let opened = NaN, sdk = false
+    const fallback = basename(path, '.jsonl')
+    if (childFile && sessions.get(basename(dirname(dirname(path)))) === 'sdk') return
     lines(path, c.warn, r => {
-      if (!r.message || automatic(r)) return
+      // Desktop can use the SDK internally. The launcher identifies standalone SDK runs.
+      if (r.entrypoint) sdk = /^sdk(?:-|$)/.test(id(r.entrypoint))
+      if (!r.message) return
       const t = timeOf(r.timestamp), m = r.message
-      const chat = id(r.sessionId) || basename(path, '.jsonl')
-      if (!Number.isFinite(opened)) opened = t
+      const chat = id(r.sessionId) || fallback
       const child = childFile || r.isSidechain || r.agentId
-      if (child) c.child(id(r.agentId) || (childFile ? basename(path, '.jsonl').replace(/^agent-/, '') : ''), chat, opened)
+      if (child && (sdk || sessions.get(chat) === 'sdk')) return
+      if (sdk && !sessions.has(chat)) sessions.set(chat, 'sdk')
+      if (automatic(r)) return
+      if (!Number.isFinite(opened)) opened = t
+      if (child) c.child(id(r.agentId) || (childFile ? fallback.replace(/^agent-/, '') : ''), chat, opened)
       if (!c.within(t)) return
       const body = m.content
-      if (r.type === 'user' && m.role === 'user' && !child && !r.toolUseResult && !r.sourceToolAssistantUUID &&
-        !r.isVisibleInTranscriptOnly && (!r.origin?.type || r.origin.type === 'user') && (typeof body === 'string' || blocks(body).some(b => b.type === 'text'))) {
-        if (!blocks(body).some(b => b.type === 'tool_result')) c.prompt(id(r.uuid) || chat + ':' + t, t, chat, opened, c.words ? textOf(body) : undefined)
+      if (!child && claudeInput(r)) {
+        const key = id(r.uuid) || chat + ':' + t
+        if (sdk) sdkPrompts.add(key)
+        else {
+          sessions.set(chat, 'personal')
+          c.prompt(key, t, chat, opened, c.words ? textOf(body) : undefined)
+        }
       }
-      if (r.type !== 'assistant' || m.role !== 'assistant') return
+      if (sdk || r.type !== 'assistant' || m.role !== 'assistant') return
       const key = id(m.id) || id(r.requestId) || id(r.uuid)
       const u = m.usage
       if (key && u) c.tokens(key, {
         input: u.input_tokens, output: u.output_tokens,
-        cache: (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+        cacheWrite: u.cache_creation_input_tokens ?? 0, cacheRead: u.cache_read_input_tokens ?? 0
       })
       tools(c, body)
       if (c.words && key && !child && m.stop_reason !== 'tool_use' && !blocks(body).some(b => b.type === 'tool_use')) {
         c.reply(key, textOf(body), id(r.uuid) || key)
       }
     })
+  }
+
+  // Typed history outlives transcripts. Its timestamps can differ from the
+  // transcript, so choose one source per session rather than matching by time.
+  const history = local(home, '.claude', 'history.jsonl')
+  const missing = new Map<string, { opened: number; times: Set<number> }>()
+  if (history) lines(history, c.warn, r => {
+    const chat = id(r.sessionId), t = timeOf(r.timestamp)
+    if (!chat || sessions.has(chat) || !Number.isFinite(t) || automatic(r)) return
+    const record = missing.get(chat) ?? { opened: t, times: new Set<number>() }
+    record.opened = Math.min(record.opened, t)
+    if (c.within(t)) record.times.add(t)
+    missing.set(chat, record)
+  })
+  let historyPrompts = 0
+  for (const [chat, { opened, times }] of missing) {
+    historyPrompts += times.size
+    for (const t of times) c.prompt('history:' + chat + ':' + t, t, chat, opened)
+  }
+  if (historyPrompts) c.warn() // No token, tool or word data for these inputs.
+  return {
+    ...(historyPrompts ? { historyPrompts } : {}),
+    ...(sdkPrompts.size ? { sdkPrompts: sdkPrompts.size } : {})
   }
 }
 

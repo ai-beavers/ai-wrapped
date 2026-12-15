@@ -44,10 +44,11 @@ function rank(id: string, rows: { name: string; count: number | null }[]) {
   for (const { name, count } of rows.slice(0, 3)) {
     const pair = document.createElement('div')
     const label = document.createElement('dt')
-    label.textContent = label.title = name
+    label.textContent = name
+    label.onmouseenter = () => { label.title = label.scrollWidth > label.clientWidth ? name : '' }
     const value = document.createElement('dd')
     value.textContent = count == null ? 'N/A' : count >= 100000 ? compact.format(count) : number(count)
-    if (count != null) value.title = number(count)
+    if (count != null && count >= 100000) value.title = number(count)
     pair.append(label, value)
     list.append(pair)
   }
@@ -55,12 +56,35 @@ function rank(id: string, rows: { name: string; count: number | null }[]) {
 
 function monthly(r: Report, app?: Report['apps'][number]) {
   const details = [plural(app?.prompts ?? r.prompts, 'prompt') + ' in ' + r.year]
-  if (app?.tokens != null) details.push(plural(app.tokens, 'token'))
-  if (app?.usage) {
-    const { input, output, cache } = app.usage
-    details.push(number(input) + ' input · ' + number(output) + ' output · ' + number(cache) + ' cached')
-  }
+  if (app?.tokens != null && !app.usage) details.push(plural(app.tokens, 'token'))
   explain(app?.name ?? 'Monthly prompts', details)
+  const info = $('info')
+  if (app?.historyPrompts || app?.sdkPrompts) {
+    const coverage = document.createElement('p')
+    coverage.className = 'coverage'
+    coverage.textContent = [
+      app.historyPrompts && number(app.historyPrompts) + ' from local history',
+      app.sdkPrompts && plural(app.sdkPrompts, 'SDK input') + ' excluded'
+    ].filter(Boolean).join(' · ')
+    info.append(coverage)
+  }
+  if (app?.usage && app.tokens != null) {
+    const { input, output, cacheRead, cacheWrite } = app.usage
+    const list = document.createElement('dl')
+    list.className = 'usage inset'
+    function metric(label: string, value: number) {
+      const term = document.createElement('dt'), amount = document.createElement('dd')
+      term.textContent = label
+      amount.textContent = number(value)
+      list.append(term, amount)
+    }
+    metric('Uncached input', input)
+    metric('Cache writes', cacheWrite)
+    metric('Cache reads', cacheRead)
+    metric('Output', output)
+    metric('Tokens in saved chats', app.tokens)
+    info.append(list)
+  }
   const sources = app ? [app] : r.apps
   if (sources.some(source => !source.monthly)) return
   const months = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ').slice(0, Number(r.through.slice(5, 7)))
@@ -71,11 +95,11 @@ function monthly(r: Report, app?: Report['apps'][number]) {
     line.className = 'month'
     const bar = document.createElement('span')
     bar.className = 'bar'
-    bar.style.setProperty('--share', (100 * counts[i] / peak) + '%')
+    bar.style.setProperty('--share', counts[i] ? 'max(2px, ' + (100 * counts[i] / peak) + '%)' : '0%')
     const value = document.createElement('b')
     value.textContent = number(counts[i])
     line.append(name, bar, value)
-    $('info').append(line)
+    info.append(line)
   }
 }
 
@@ -101,7 +125,8 @@ function applications(r: Report) {
     prompts.title = number(app.prompts)
     const tokens = row.insertCell()
     tokens.textContent = app.tokens == null ? 'N/A' : app.tokens < 1000 ? number(app.tokens) : compact.format(app.tokens)
-    tokens.title = app.tokens == null ? 'No token counts recorded' : plural(app.tokens, 'token')
+    tokens.title = app.tokens == null ? 'No token counts recorded' : plural(app.tokens, 'token') +
+      (app.usage ? ' including ' + plural(app.usage.cacheRead, 'cache read') : '')
   }
 }
 
@@ -274,6 +299,7 @@ function interactive() {
     'A session starts with a prompt or after a gap of 30 minutes. One chat can span several sessions.',
     'Time with AI adds the gaps between your prompts in each session, up to five minutes per gap. Background runs add no time.',
     'Apps are ranked by your prompts. Token counts come from recorded usage. N/A means a value was unavailable.',
+    'Claude Code skips SDK runs and task notifications. Local history fills in missing chats. Only saved transcripts contribute tokens, tools and words. Cache reads count reused context each time Claude processes it.',
     'Word counts and common AI phrases are optional. They run locally. Only totals and fixed phrases appear in the report.'
   ])
   for (const el of document.querySelectorAll<HTMLButtonElement>('[data-action]')) el.onclick = () => $(el.dataset.action!).click()
