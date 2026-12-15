@@ -1,0 +1,7 @@
+node_modules/
+dist/
+artifacts/
+.context/
+src/ui/hillside.png
+.DS_Store
+*.log

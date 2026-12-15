@@ -1,0 +1,247 @@
+import type { Usage } from './stats.js'
+import { readdirSync } from 'node:fs'
+import { basename, dirname } from 'node:path'
+import { zstdDecompressSync } from 'node:zlib'
+import { database, files, limit, lines, local } from './storage.js'
+
+type Row = Record<string, any>
+interface Counter {
+  words: boolean
+  within(time: number): boolean
+  warn(): void
+  prompt(id: string, time: number, chat: string, opened: number, text?: string): void
+  reply(id: string, text: string, fragment?: string): void
+  tokens(id: string, total: number | Usage): void
+  tool(id: string, tool: string, skill?: string): void
+  child(id: string, parent: string, begin: number, end?: number): void
+}
+
+const id = (v: unknown) => typeof v === 'string' && v.length <= 256 ? v : ''
+const timeOf = (v: unknown) => typeof v === 'string' ? Date.parse(v) : typeof v === 'number' ? (v < 1e11 ? v * 1000 : v) : NaN
+const blocks = (v: unknown): Row[] => Array.isArray(v) ? v.filter(b => b && typeof b === 'object') : []
+const textOf = (v: unknown) => typeof v === 'string' ? v : blocks(v)
+  .filter(b => b.type === 'text' && typeof b.text === 'string').map(b => b.text).join(' ')
+const automatic = (r: Row) => r.isMeta || r.isCompactSummary || r.isAutomation || r.automation_id || r.scheduled ||
+  r.isSynthetic || r.isApiErrorMessage || r.isHeartbeat || r.isCron || r.cronJobId || r.isSystemMessage
+
+function tools(c: Counter, content: unknown) {
+  for (const b of blocks(content)) {
+    if (b.type !== 'tool_use' && b.type !== 'toolCall') continue
+    const name = id(b.name)
+    c.tool(id(b.id), name, name === 'Skill' ? id(b.input?.skill) : undefined)
+  }
+}
+
+export function claude(home: string, c: Counter) {
+  for (const path of files(home, ['.claude','projects'], 3, c.warn)) {
+    let opened = NaN
+    const childFile = basename(dirname(path)) === 'subagents' || basename(path).startsWith('agent-')
+    lines(path, c.warn, r => {
+      if (!r.message || automatic(r)) return
+      const t = timeOf(r.timestamp), m = r.message
+      const chat = id(r.sessionId) || basename(path, '.jsonl')
+      if (!Number.isFinite(opened)) opened = t
+      const child = childFile || r.isSidechain || r.agentId
+      if (child) c.child(id(r.agentId) || (childFile ? basename(path, '.jsonl').replace(/^agent-/, '') : ''), chat, opened)
+      if (!c.within(t)) return
+      const body = m.content
+      if (r.type === 'user' && m.role === 'user' && !child && !r.toolUseResult && !r.sourceToolAssistantUUID &&
+        !r.isVisibleInTranscriptOnly && (!r.origin?.type || r.origin.type === 'user') && (typeof body === 'string' || blocks(body).some(b => b.type === 'text'))) {
+        if (!blocks(body).some(b => b.type === 'tool_result')) c.prompt(id(r.uuid) || chat + ':' + t, t, chat, opened, c.words ? textOf(body) : undefined)
+      }
+      if (r.type !== 'assistant' || m.role !== 'assistant') return
+      const key = id(m.id) || id(r.requestId) || id(r.uuid)
+      const u = m.usage
+      if (key && u) c.tokens(key, {
+        input: u.input_tokens, output: u.output_tokens,
+        cache: (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0)
+      })
+      tools(c, body)
+      if (c.words && key && !child && m.stop_reason !== 'tool_use' && !blocks(body).some(b => b.type === 'tool_use')) {
+        c.reply(key, textOf(body), id(r.uuid) || key)
+      }
+    })
+  }
+}
+
+// Rollouts mirror the same exchanges as response_items and event_msgs.
+// Count the event copy only, except for tool invocations. Token snapshots
+// are cumulative, and may repeat after a context update or session resume.
+export function codex(home: string, c: Counter) {
+  for (const dir of ['sessions', 'archived_sessions']) {
+    for (const path of files(home, ['.codex', dir], 3, c.warn)) {
+      let chat = '', opened = NaN, human = false, baseline: number | undefined
+      lines(path, c.warn, r => {
+        const p = r.payload
+        if (!p) return
+        const t = timeOf(r.timestamp)
+        if (r.type === 'session_meta') {
+          baseline = undefined
+          chat = id(p.id)
+          opened = timeOf(p.timestamp ?? r.timestamp)
+          const parent = id(p.source?.subagent?.thread_spawn?.parent_thread_id) || id(p.parent_thread_id)
+          if (parent) c.child(chat, parent, opened)
+          human = !parent && !p.forked_from_id && !automatic(p) && [undefined, 'cli', 'vscode', 'appServer', 'app_server'].includes(p.source)
+            && !/openclaw|hermes|automation|cron/i.test(id(p.originator) + id(p.thread_source))
+          return
+        }
+        if (!chat || !human || automatic(p) || !Number.isFinite(t)) return
+        if (r.type === 'event_msg' && p.type === 'token_count') {
+          const value = p.info?.total_token_usage?.total_tokens
+          if (!Number.isSafeInteger(value) || value < 0) return
+          if (!c.within(t)) {
+            if (!c.within(opened)) baseline = Math.max(value, baseline ?? 0)
+            return
+          }
+          if (baseline == null && !c.within(opened)) {
+            const last = p.info.last_token_usage?.total_tokens
+            baseline = Number.isSafeInteger(last) && last >= 0 && last <= value ? value - last : value
+            if (last == null) c.warn()
+          }
+          baseline ??= 0
+          if (value > baseline) c.tokens(chat, value - baseline)
+          return
+        }
+        if (!c.within(t)) return
+        const key = chat + ':' + (id(p.client_id) || id(p.id) || t)
+        if (r.type === 'event_msg') {
+          if (p.type === 'user_message' && typeof p.message === 'string') c.prompt(key, t, chat, opened, c.words ? p.message : undefined)
+          if (p.type === 'agent_message' && c.words && (!p.phase || p.phase === 'final_answer')) c.reply(key, textOf(p.message))
+        }
+        if (r.type === 'response_item' && ['function_call','custom_tool_call'].includes(p.type)) c.tool(id(p.call_id), id(p.name))
+      })
+    }
+  }
+}
+
+// Limit payloads in SQLite before allocating a JS string or Buffer.
+// Column names are all internal constants.
+const bounded = (column: string) => 'CASE WHEN octet_length(' + column + ') <= ' + limit + ' THEN ' + column + ' END AS ' + column
+
+export function hermes(home: string, c: Counter) {
+  const path = local(home, '.hermes', 'state.db')
+  if (!path) return
+  database(path, db => {
+    const columns = (name: string) => new Set(db.prepare('SELECT name FROM pragma_table_info(?)').all(name).map(r => r.name))
+    const s = columns('sessions'), m = columns('messages')
+    const fields = ['parent_session_id','ended_at','input_tokens','output_tokens'].filter(f => s.has(f))
+    if (!m.has('timestamp') || !m.has('role')) { c.warn(); return }
+    const msg = ['id','role','timestamp','token_count','tool_calls', ...(c.words ? ['content'] : [])].filter(f => m.has(f))
+      .map(f => f === 'tool_calls' || f === 'content' ? bounded(f) : f)
+    const filters = ['observed','_compressed_summary'].filter(f => m.has(f)).map(f => ' AND COALESCE(' + f + ',0) = 0').join('')
+    const query = db.prepare('SELECT ' + msg.join(',') + ' FROM messages WHERE session_id=? AND role IN (\'user\',\'assistant\')' + filters)
+    const interactive = new Set<string>()
+    const children = new Map<string, { chat: string; opened: number; ended: number }[]>()
+    for (const row of db.prepare('SELECT ' + ['id','source','started_at',...fields].join(',') + ' FROM sessions').iterate()) {
+      const chat = id(row.id), opened = timeOf(row.started_at)
+      if (!chat) continue
+      if (row.parent_session_id && ['subagent','delegate','delegation'].includes(id(row.source))) {
+        const parent = id(row.parent_session_id)
+        const runs = children.get(parent) ?? []
+        runs.push({ chat, opened, ended: timeOf(row.ended_at) })
+        children.set(parent, runs)
+      }
+      if (row.parent_session_id || !['cli','web','webui','tui','telegram','discord','slack','whatsapp','signal','matrix'].includes(id(row.source))) continue
+      const total = Number(row.input_tokens) + Number(row.output_tokens)
+      const full = c.within(opened) && total > 0 && (!row.ended_at || c.within(timeOf(row.ended_at)))
+      if (full) c.tokens(chat, total)
+      for (const r of query.iterate(chat)) {
+        const t = timeOf(r.timestamp)
+        if (r.role === 'user' && Number.isFinite(t)) interactive.add(chat)
+        if (!c.within(t)) continue
+        const key = chat + ':' + String(r.id ?? t)
+        if (!full && typeof r.token_count === 'number') c.tokens(key, r.token_count)
+        if (r.role === 'user') c.prompt(key, t, chat, opened, c.words ? textOf(r.content) : undefined)
+        if (r.role === 'assistant') {
+          let calls: Row[] = []
+          if (typeof r.tool_calls === 'string' && r.tool_calls) {
+            try { calls = blocks(JSON.parse(r.tool_calls)) } catch { c.warn(); continue }
+          }
+          for (const call of calls) c.tool(id(call.id), id(call.function?.name ?? call.name))
+          if (c.words && !calls.length) c.reply(key, textOf(r.content))
+        }
+      }
+    }
+    // A subagent can itself delegate. Walk only descendants of human chats,
+    // including the children added to this Set during iteration.
+    for (const parent of interactive) {
+      for (const run of children.get(parent) ?? []) {
+        interactive.add(run.chat)
+        c.child(run.chat, parent, run.opened, run.ended)
+      }
+    }
+  })
+}
+
+// OpenClaw keeps routing (including cron and agent identities) separately.
+// Use only the active index. Never trust a sessionFile value as a local path.
+function clawSession(c: Counter, route: string, entry: Row) {
+  const chat = id(entry.sessionId)
+  if (!chat || automatic(entry) || /(?:^|:)(cron|heartbeat|hook|automation)(:|$)/i.test(route)) return
+  const parent = id(entry.spawnedBy)
+  if (parent) c.child(chat, parent, timeOf(entry.startedAt ?? entry.createdAt), timeOf(entry.endedAt))
+  if (parent || route.includes(':subagent:') || entry.acp || entry.codexThreadId) return
+  let opened = timeOf(entry.createdAt)
+  return (r: Row) => {
+    if (r.type === 'session') opened = timeOf(r.timestamp)
+    const m = r.message
+    if (r.type !== 'message' || !m || automatic(m) || automatic(r) || m.provider === 'openclaw' ||
+      (m.provenance && m.provenance.kind !== 'external_user') || m.__openclaw?.isHeartbeat) return
+    const t = timeOf(r.timestamp ?? m.timestamp)
+    if (!c.within(t)) return
+    const key = chat + ':' + (id(r.id) || t)
+    if (m.role === 'user') c.prompt(key, t, chat, opened, c.words ? textOf(m.content) : undefined)
+    if (m.role !== 'assistant') return
+    const u = m.usage
+    if (u) c.tokens(key, u.totalTokens ?? (u.input + u.output + (u.cacheRead ?? 0) + (u.cacheWrite ?? 0)))
+    tools(c, m.content)
+    if (c.words && !blocks(m.content).some(b => b.type === 'toolCall')) c.reply(key, textOf(m.content))
+  }
+}
+
+export function openClaw(home: string, c: Counter) {
+  const agents = local(home, '.openclaw', 'agents')
+  if (!agents) return
+  for (const agent of readdirSync(agents, { withFileTypes: true })) {
+    if (!agent.isDirectory()) continue
+    const root = ['.openclaw', 'agents', agent.name]
+    try {
+      const current = local(home, ...root, 'agent', 'openclaw-agent.sqlite')
+      if (current) {
+        database(current, db => {
+          const compressed = db.prepare("SELECT 1 FROM pragma_table_info('transcript_events') WHERE name='event_zstd'").get()
+          const fields = ['event_json', ...(compressed ? ['event_zstd'] : [])].map(bounded).join(',')
+          const events = db.prepare('SELECT ' + fields + ' FROM transcript_events WHERE session_id=? ORDER BY seq')
+          for (const row of db.prepare('SELECT session_key, ' + bounded('entry_json') + ' FROM session_nodes').iterate()) {
+            try {
+              const entry = JSON.parse(String(row.entry_json))
+              const visit = clawSession(c, String(row.session_key), entry)
+              if (!visit) continue
+              for (const event of events.iterate(entry.sessionId)) {
+                try {
+                  if (typeof event.event_json === 'string') visit(JSON.parse(event.event_json))
+                  else if (event.event_zstd instanceof Uint8Array) {
+                    const bytes = zstdDecompressSync(event.event_zstd, { maxOutputLength: limit })
+                    visit(JSON.parse(bytes.toString()))
+                  } else c.warn()
+                } catch { c.warn() }
+              }
+            } catch { c.warn() }
+          }
+        })
+      } else {
+        const index = local(home, ...root, 'sessions', 'sessions.json')
+        if (!index) continue
+        lines(index, c.warn, entries => {
+          for (const [route, entry] of Object.entries(entries)) {
+            const visit = entry && clawSession(c, route, entry)
+            if (!visit || !/^[a-zA-Z0-9_-]+$/.test(entry.sessionId)) continue
+            const path = local(home, ...root, 'sessions', entry.sessionId + '.jsonl')
+            if (path) lines(path, c.warn, visit)
+            else c.warn()
+          }
+        }, true)
+      }
+    } catch { c.warn() }
+  }
+}

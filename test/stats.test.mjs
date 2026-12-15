@@ -1,0 +1,208 @@
+import assert from 'node:assert/strict'
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
+import { DatabaseSync } from 'node:sqlite'
+import test from 'node:test'
+import { zstdCompressSync } from 'node:zlib'
+import { scan } from '../dist/stats.js'
+
+const now = new Date(2026, 11, 15, 20)
+const time = (minutes = 0) => new Date(2026, 0, 5, 8, minutes).toISOString()
+const monthly = [1, ...Array(11).fill(0)]
+const secret = 'canarySecret'
+const claude = '.claude/projects/example/thread.jsonl'
+const codex = '.codex/sessions/2026/01/05/rollout-thread.jsonl'
+const prompt = (minute, options = {}) => ({
+  type: 'user', sessionId: 'thread', uuid: 'user-' + minute, timestamp: time(minute),
+  message: { role: 'user', content: secret }, ...options
+})
+function fixture(t) {
+  const home = mkdtempSync(join(tmpdir(), 'ai-wrapped-'))
+  t.after(() => rmSync(home, { recursive: true, force: true }))
+  function write(file, rows) {
+    const path = join(home, file)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, rows.map(r => typeof r === 'string' ? r : JSON.stringify(r)).join('\n'))
+    return path
+  }
+  function db(file) {
+    const path = join(home, file)
+    mkdirSync(dirname(path), { recursive: true })
+    return new DatabaseSync(path)
+  }
+  return { home, write, db, run: (words = false) => scan(home, words, now) }
+}
+
+test('absent sources, corrupt and oversized records do not become zero-usage rows', async t => {
+  const { write, run } = fixture(t)
+  assert.deepEqual((await run()).apps, [])
+  write(claude, ['bad', null, { ...prompt(1), pad: 'x'.repeat(4 * 1024 * 1024) }, prompt(2)])
+  const result = await run()
+  assert.deepEqual(result.partial, ['Claude Code'])
+  assert.deepEqual(result.apps, [{ name: 'Claude Code', prompts: 1, tokens: null, monthly }])
+  assert.equal(result.minutes, 0)
+  assert.equal(result.through, '2026-12-15')
+})
+
+test('cross-app sessions cap 29 minute gaps and split at 30, exclude child, system and mirrored prompts', async t => {
+  const { write, run } = fixture(t)
+  write(claude, [prompt(0), prompt(0), prompt(1, { isMeta: true }), prompt(2, { isCompactSummary: true }),
+    prompt(3, { message: { role: 'user', content: [{ type: 'tool_result', content: secret }] } }),
+    prompt(59), prompt(60, { timestamp: new Date(+now + 10_000).toISOString() })])
+  write('.claude/projects/example/thread/subagents/agent-child.jsonl', [prompt(3, { agentId:'child', isSidechain:true }), prompt(240, { agentId:'child' })])
+  const meta = { type: 'session_meta', timestamp: time(29), payload: { id: 'a', source: 'cli' } }
+  const input = { type: 'event_msg', timestamp: time(29), payload: { type: 'user_message', message: secret } }
+  write(codex, [meta, input, { ...input, type: 'response_item', payload: { type: 'message', role: 'user' } }])
+  write('.codex/archived_sessions/duplicate.jsonl', [meta, input])
+  write('.codex/archived_sessions/scheduled.jsonl', [{ ...meta, payload: { id:'b', source:'exec' } }, input])
+  const r = await run()
+  assert.deepEqual([r.sessions,r.minutes,r.prompts,r.chats,r.activeDays], [2,5,3,2,1])
+  assert.deepEqual([r.subagents,r.orchestrators,r.peak], [1,1,null])
+  assert.equal('words' in r, false)
+  assert.ok(!JSON.stringify(r).includes(secret))
+})
+
+test('Claude split messages, skills and word opt-in only expose allowlisted aggregates', async t => {
+  const { write, run } = fixture(t)
+  const reply = (content, output_tokens) => ({
+    type:'assistant', sessionId:'thread', timestamp:time(1), requestId:'r',
+    message:{ id:'message', role:'assistant', content, usage:{input_tokens:10,output_tokens, cache_read_input_tokens:20,cache_creation_input_tokens:5} }
+  })
+  const skill = { type:'tool_use', id:'s', name:'Skill', input:{skill:'build'} }
+  write(claude, [prompt(0), reply([skill, skill, {type:'tool_use',id:'p',name:secret}, {...skill,id:'k',input:{skill:secret}}], 1),
+    reply([{ type:'thinking', thinking:secret }, {type:'text',text:'Great question! Great question!\n> quoted line\n~~~\nignored\n~~~\nhello'}], 6)])
+  const r = await run(true)
+  assert.deepEqual(r.words, {human:1,ai:5,phrases:[{name:'great question',count:1}]})
+  assert.deepEqual(r.tools, [{name:'Skill',count:2}])
+  assert.deepEqual(r.skills, [{name:'/build',count:1}])
+  assert.equal(r.apps[0].tokens,41)
+  assert.deepEqual(r.apps[0].usage, { input:10, output:6, cache:25 })
+  assert.ok(!JSON.stringify(r).includes(secret))
+})
+
+test('Codex usage uses only positive deltas this year, conversations can resume from last year', async t => {
+  const { write, run } = fixture(t)
+  const before = new Date(2025,11,30).toISOString()
+  const token = (timestamp, n) => ({type:'event_msg',timestamp,payload:{type:'token_count',info:{total_token_usage:{total_tokens:n}}}})
+  const msg = (type, phase) => ({type:'event_msg', timestamp:time(), payload:{type,phase,message:secret}})
+  write(codex, [{type:'session_meta',timestamp:before,payload:{id:'s',source:'vscode'}},token(before,80),msg('user_message'),
+    token(time(),100),token(time(1),100),token(time(2),150),msg('agent_message','commentary'),msg('agent_message','final_answer')])
+  write('.codex/archived_sessions/child.jsonl', [{type:'session_meta',timestamp:time(8),
+    payload:{id:'c',source:{subagent:{thread_spawn:{parent_thread_id:'s'}}}}},msg('user_message')])
+  const r = await run(true)
+  assert.deepEqual([r.words.human,r.words.ai,r.apps[0].tokens,r.chats,r.subagents],[1,1,70,0,1])
+})
+
+test('Hermes WAL read leaves no sidecars, skips cron, counts overlapping children and no tool arguments', async t => {
+  const { db, run, home } = fixture(t)
+  const h = db('.hermes/state.db')
+  const s = Date.parse(time())/1000
+  h.exec("PRAGMA journal_mode=WAL; CREATE TABLE sessions(id,source,parent_session_id,started_at,ended_at,input_tokens,output_tokens); CREATE TABLE messages(id,session_id,role,content,timestamp,tool_calls);")
+  const session = h.prepare('INSERT INTO sessions VALUES (?,?,?,?,?,10,5)')
+  session.run('human','cli',null,s,s+600)
+  session.run('timer','cron',null,s,s+600)
+  session.run('job-child','subagent','timer',s,s+600)
+  session.run('job-grandchild','subagent','job-child',s,s+600)
+  session.run('orphan','subagent','missing',s,s+600)
+  session.run('nested','subagent','a',s+5,s+12)
+  session.run('a','subagent','human',s,s+60)
+  session.run('b','subagent','human',s+30,s+90)
+  const message = h.prepare('INSERT INTO messages VALUES (?,?,?,?,?,?)')
+  message.run(1,'human','user',secret,s,null)
+  message.run(2,'timer','user',secret,s,null)
+  message.run(3,'human','assistant',secret,s+30,JSON.stringify([{id:'x',function:{name:'terminal',arguments:secret}}]))
+  h.close()
+  const path = join(home,'.hermes')
+  const before = readFileSync(join(path,'state.db'))
+  const r = await run(true)
+  assert.deepEqual(r.apps,[{name:'Hermes',tokens:15,prompts:1,monthly}])
+  assert.deepEqual([r.subagents,r.orchestrators,r.peak,r.words.ai],[3,2,2,0])
+  assert.deepEqual(r.tools,[{name:'terminal',count:1}])
+  assert.deepEqual(readdirSync(path),['state.db'])
+  assert.deepEqual(readFileSync(join(path,'state.db')),before)
+})
+
+test('OpenClaw prefers current SQLite over indexed JSONL and excludes cron, heartbeats and mirror messages', async t => {
+  const { db, write, run } = fixture(t)
+  const root = '.openclaw/agents/main'
+  const head = {type:'session',timestamp:time()}
+  const prompt = {type:'message',id:'1',timestamp:time(),message:{role:'user',content:secret}}
+  write(root+'/sessions/sessions.json',[{'agent:main:main':{sessionId:'a'},'agent:main:cron:job':{sessionId:'timer'}}])
+  write(root+'/sessions/a.jsonl',[head,prompt,{...prompt,id:'2',message:{...prompt.message,isHeartbeat:true}}])
+  write(root+'/sessions/timer.jsonl',[head,prompt])
+  assert.equal((await run()).prompts,1)
+  const h=db(root+'/agent/openclaw-agent.sqlite')
+  h.exec("CREATE TABLE session_nodes(session_key,entry_json);CREATE TABLE transcript_events(session_id,seq,event_json,event_zstd);")
+  h.prepare("INSERT INTO session_nodes VALUES ('agent:main:main',?)").run(JSON.stringify({sessionId:'b'}))
+  const event=h.prepare("INSERT INTO transcript_events VALUES ('b',?,?,?)")
+  event.run(0,JSON.stringify(head),null)
+  event.run(1,null,zstdCompressSync(JSON.stringify(prompt)))
+  event.run(2,JSON.stringify({...prompt,id:'2',message:{role:'assistant',content:secret,usage:{totalTokens:12}}}),null)
+  event.run(3,JSON.stringify({...prompt,id:'3',message:{...prompt.message,provider:'openclaw'}}),null)
+  h.close()
+  const r = await run(true)
+  assert.deepEqual(r.apps,[{name:'OpenClaw',prompts:1,tokens:12,monthly}])
+  assert.equal(r.words.ai,1)
+})
+
+test('source symlinks are skipped at any level', async t => {
+  const { home, write, run } = fixture(t)
+  const fake = write('unrelated/log.jsonl',[prompt(0)])
+  symlinkSync(join(home,'unrelated'),join(home,'.claude'),'dir')
+  mkdirSync(join(home,'.codex/sessions'),{recursive:true})
+  symlinkSync(fake,join(home,'.codex/sessions/alias.jsonl'),'file')
+  symlinkSync(join(home,'unrelated'),join(home,'.codex/sessions/2026'),'dir')
+  assert.deepEqual((await run()).apps,[])
+})
+
+test('prompt totals by local month deduplicate copies and ignore future dates', async t => {
+  const { write, run } = fixture(t)
+  const feb = prompt(1, { timestamp: new Date(2026,1,1,0,1).toISOString() })
+  write(claude, [prompt(0), feb, feb, prompt(2, {timestamp: new Date(2026,11,30).toISOString()})])
+  assert.deepEqual((await run()).apps[0].monthly, [1,1,...Array(10).fill(0)])
+})
+
+test('one corrupt or oversized OpenClaw event never prevents loading the rest of the session', async t => {
+  const { db, run } = fixture(t)
+  const h=db('.openclaw/agents/main/agent/openclaw-agent.sqlite')
+  h.exec("CREATE TABLE session_nodes(session_key,entry_json);CREATE TABLE transcript_events(session_id,seq,event_json);")
+  h.prepare("INSERT INTO session_nodes VALUES ('agent:main:main',?)").run(JSON.stringify({sessionId:'b'}))
+  const event=h.prepare("INSERT INTO transcript_events VALUES ('b',?,?)")
+  const user = { type:'message',timestamp:time(),message:{role:'user',content:secret} }
+  event.run(0,JSON.stringify({type:'session',timestamp:time()}))
+  event.run(1,JSON.stringify({...user,id:'1',pad:'x'.repeat(4 * 1024 * 1024)}))
+  event.run(2,'{broken')
+  event.run(3,JSON.stringify({...user,id:'2'}))
+  h.close()
+  const r = await run(true)
+  assert.equal(r.prompts,1)
+  assert.equal(r.words.human,1)
+  assert.deepEqual(r.partial,['OpenClaw'])
+})
+
+test('Codex partial archive and live snapshots of the same session count once', async t => {
+  const { write, run } = fixture(t)
+  const meta = { type:'session_meta',timestamp:time(),payload:{id:'s',source:'cli'} }
+  const msg = { type:'event_msg',timestamp:time(),payload:{type:'user_message',message:secret} }
+  const token = n => ({type:'event_msg',timestamp:time(1),payload:{type:'token_count',info:{total_token_usage:{total_tokens:n}}}})
+  write(codex,[meta,msg,token(100),token(150)])
+  write('.codex/archived_sessions/s.jsonl',[meta,msg,token(150)])
+  const r = await run()
+  assert.equal(r.apps[0].tokens,150)
+  assert.equal(r.prompts,1)
+})
+
+test('Claude split replies count each fragment once and each phrase once per message', async t => {
+  const { write, run } = fixture(t)
+  const part = (uuid, text) => ({
+    type:'assistant', sessionId:'thread', timestamp:time(1), uuid,
+    message:{ id:'message', role:'assistant', content:[{type:'text',text}] }
+  })
+  const fragments = [prompt(0),part('a','Hello'),part('b','Great question'),part('b','Great question')]
+  write(claude,fragments)
+  const r = await run(true)
+  assert.deepEqual(r.words, {human:1,ai:3,phrases:[{name:'great question',count:1}]})
+  write(claude,[...fragments,part('c','Great question')])
+  assert.deepEqual((await run(true)).words, {human:1,ai:5,phrases:[{name:'great question',count:1}]})
+})
