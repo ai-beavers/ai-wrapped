@@ -316,6 +316,7 @@ function render(r: Report) {
 function setBusy(state: boolean) {
   busy = state
   const unavailable = busy || !report?.apps.length
+  $('actions').hidden = unavailable
   button('connections').disabled = button('sources').disabled = busy
   button('monthly').disabled = unavailable || !report?.apps.every(app => app.monthly)
   for (const action of ['save', 'words', 'generate']) {

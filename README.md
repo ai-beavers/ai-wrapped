@@ -6,7 +6,7 @@
 
 ## Try it
 
-Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.4) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.4.zip), extract it and open a terminal in the project folder.
+Use Node.js 24 and npm. [Browse the source](https://github.com/ai-beavers/ai-wrapped/tree/v0.1.5) or download the [preview source](https://github.com/ai-beavers/ai-wrapped/archive/refs/tags/v0.1.5.zip), extract it and open a terminal in the project folder.
 
 ```sh
 npm ci

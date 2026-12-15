@@ -30,6 +30,7 @@ async function test(win) {
   const run = script => page.executeJavaScript(script)
   const click = id => run(`document.getElementById('${id}').click()`)
   const visible = id => run(`document.getElementById('${id}')?.checkVisibility() === true`)
+  const tipVisible = () => run('document.querySelector(".tip").checkVisibility()')
   const screen = async name => {
     await sleep(100)
     writeFileSync('.context/' + name + '.png', (await page.capturePage()).resize({ width: win.getContentSize()[0] }).toPNG())
@@ -41,6 +42,7 @@ async function test(win) {
   assert.equal(await run('window.open("about:blank") === null'), true)
   if (!demo) {
     await waitFor(() => visible('generate'), 'Generate button')
+    assert.equal(await tipVisible(), false, 'Tip must be hidden before generation')
     await screen('intro')
     await click('sources')
     const sources = () => run('document.querySelector("dialog[open] .connections").innerText')
@@ -48,6 +50,7 @@ async function test(win) {
     assert.match(await sources(), /Grok Bot\s*Unavailable/)
     await click('rescan')
     await waitFor(() => run("document.getElementById('status').textContent === 'No history found'"), 'empty state')
+    assert.equal(await tipVisible(), false, 'An empty scan has no tip')
     assert.equal(await run('window.wrapped.save()'), false)
     await click('connections')
     assert.match(await sources(), /Codex\s*No matching records/)
@@ -75,7 +78,7 @@ async function test(win) {
       } } }
     ]
     writeFileSync(join(sessions, 'example.jsonl.zst'), zstdCompressSync(rows.map(r => JSON.stringify(r)).join('\n')))
-    await click('generate')
+    assert.equal(await run(`document.getElementById('generate').click(); document.querySelector('.tip').checkVisibility()`), false)
     await waitFor(() => visible('words'), 'optional word analysis')
     const basic = await run('window.wrapped.scan(false)')
     assert.equal(basic.prompts, 2)
@@ -85,6 +88,7 @@ async function test(win) {
     assert.equal(await run('document.querySelector("#skills dt").innerText'), '/local-sample')
     assert.deepEqual(await run('Array.from(document.querySelectorAll(".stat span:last-child"), el => el.innerText)'), ['50%', '25%', '50%', '75%'])
     assert.equal(await run('document.querySelectorAll("#runs dt").length'), 2)
+    assert.equal(await tipVisible(), true, 'The completed report includes the tip')
     await screen('stats-only')
     await click('sources')
     assert.match(await sources(), /Claude Code\s*Included · 1 prompt/)
@@ -110,6 +114,7 @@ async function test(win) {
   }
   await waitFor(() => visible('save'), 'Save button')
   assert.ok(!(await run('document.body.innerText')).includes('secret-canary'))
+  assert.equal(await tipVisible(), true)
   await screen(label)
   if (demo) {
     assert.match(await run('document.querySelector("#subtitle").innerText'), /Longest streak 42 days/)

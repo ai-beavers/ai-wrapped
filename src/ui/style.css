@@ -152,7 +152,6 @@ tbody tr:first-child { font-weight:bold }
 .tip b { margin-right:22px }
 #save { width:190px; height:49px; justify-content:center; gap:13px }
 #save i { --size:28px }
-#intro:not([hidden]) ~ .actions #save { display:none }
 dialog { width:min(510px,90vw); padding:6px }
 dialog[open] { display:flex; flex-direction:column }
 dialog::backdrop { background:#0003 }
