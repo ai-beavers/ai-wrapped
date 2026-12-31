@@ -13,7 +13,7 @@ npm ci
 npm run demo
 ```
 
-The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. Use **View → Connections** to see which apps contributed data and where records are missing. Click an app name for monthly prompts, its longest streak and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
+The demo uses fictional numbers and never opens AI history. Close it and run `npm start` for your own recap. Click **Generate my Wrapped** to process local records from this calendar year. In January it shows the year that just ended. Use **View → Connections** to see which apps contributed data and where records are missing. Click an app name for monthly prompts, its longest streak and available token details. **Save As...** lets you preview a portrait before choosing where to save the PNG.
 
 ## What stays on your computer
 
