@@ -477,6 +477,7 @@ function interactive() {
   })
   window.addEventListener('resize', scalePreview)
   const now = new Date()
+  if (now.getMonth() === 0) now.setMonth(0, 0) // same rule as recapEnd: December 31 of last year
   const today = new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10)
   date(now.getFullYear(), today)
   $('duration').textContent = String(now.getFullYear())
